@@ -57,7 +57,7 @@ diff --git a/cef/libcef/browser/chrome/extensions/chrome_extension_actions.inc b
 new file mode 100644
 --- /dev/null
 +++ b/cef/libcef/browser/chrome/extensions/chrome_extension_actions.inc
-@@ -0,0 +1,714 @@
+@@ -0,0 +1,715 @@
 +// Copyright 2026 The Xenon Authors
 +// Use of this source code is governed by the BSD-style license in cef/LICENSE.txt.
 +// Included once by chrome_extension_util.cc. The versioned native-only entry
@@ -84,6 +84,7 @@ new file mode 100644
 +#include "extensions/browser/extension_action.h"
 +#include "extensions/browser/extension_action_manager.h"
 +#include "extensions/browser/event_router.h"
++#include "extensions/common/event_args.h"
 +#include "chrome/common/extensions/api/tabs.h"
 +#include "extensions/browser/extension_host_registry.h"
 +#include "extensions/browser/extension_registry.h"
@@ -636,7 +637,7 @@ new file mode 100644
 +      cef::SelectSidePanel(browser_id);
 +      if(changed){
 +        base::DictValue info;info.Set("tabId",sessions::SessionTabHelper::IdForTab(source).id());info.Set("windowId",tab.window_id);
-+        base::ListValue args;args.Append(std::move(info));
++        auto args = base::MakeRefCounted<extensions::EventArgs>();args->data.Append(std::move(info));
 +        extensions::EventRouter::Get(profile)->BroadcastEvent(std::make_unique<extensions::Event>(
 +            extensions::events::TABS_ON_ACTIVATED,extensions::api::tabs::OnActivated::kEventName,std::move(args),profile));
 +      }
@@ -799,7 +800,7 @@ diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/ext
 +      render_frame_host() ? content::WebContents::FromRenderFrameHost(render_frame_host()) : nullptr);
 +  for (const auto& native : native_tabs) {
 +    auto* contents = native.contents;
-+    auto tab = tabs_internal::CreateTabObjectHelper(
++    auto tab = CreateTabObjectHelper(
 +        contents, extension(), source_context_type(), nullptr, native.index);
 +    if ((window_id >= 0 && window_id != native.window_id) ||
 +        (window_id == extension_misc::kCurrentWindowId && !native.current_window) ||

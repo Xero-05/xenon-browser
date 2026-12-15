@@ -1,0 +1,121 @@
+{
+  "version": "0.1.15",
+  "engine": "stock",
+  "scope": "Synthetic loopback pages in a disposable Windows profile, with engine compilation running concurrently. Memory is process private bytes. Sample minutes are approximate. The run checks click outcomes, shutdown and journal retention. Renderer memory continued to grow.",
+  "sha256": {
+    "Xenon.dll": "109c8017f1bcf15ed66c1a3fa2bf1215625d7781a074e742891983228d3ef221",
+    "libcef.dll": "75d159c9ed66a0425742e417a9dbda917dc521f9a4275c51c6a9b1690cd23184"
+  },
+  "workers": 4,
+  "tabs": 20,
+  "journal": 4096,
+  "soakMinutes": 480,
+  "completedRounds": 49941,
+  "verifiedClicks": 998820,
+  "durationMs": 28800394,
+  "clicksPerSecond": 34.68,
+  "queueMs": {
+    "p50": 7.32,
+    "p95": 12.09,
+    "max": 323.8
+  },
+  "roundTripMs": {
+    "p50": 534.56,
+    "p95": 648.08,
+    "max": 1896.03
+  },
+  "memory": [
+    {
+      "minutes": 0,
+      "completedRounds": 0,
+      "privateBytes": 878108672,
+      "browserBytes": 100655104,
+      "rendererBytes": 576933888,
+      "rendererCount": 28
+    },
+    {
+      "minutes": 5,
+      "completedRounds": 567,
+      "privateBytes": 1017319424,
+      "browserBytes": 168910848,
+      "rendererBytes": 677634048,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 45,
+      "completedRounds": 5033,
+      "privateBytes": 1103925248,
+      "browserBytes": 200691712,
+      "rendererBytes": 732430336,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 75,
+      "completedRounds": 8331,
+      "privateBytes": 1143947264,
+      "browserBytes": 203788288,
+      "rendererBytes": 765554688,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 120,
+      "completedRounds": 13178,
+      "privateBytes": 1192574976,
+      "browserBytes": 205881344,
+      "rendererBytes": 814788608,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 180,
+      "completedRounds": 18752,
+      "privateBytes": 1241706496,
+      "browserBytes": 207585280,
+      "rendererBytes": 861564928,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 240,
+      "completedRounds": 24374,
+      "privateBytes": 1305550848,
+      "browserBytes": 208769024,
+      "rendererBytes": 920358912,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 300,
+      "completedRounds": 30296,
+      "privateBytes": 1377824768,
+      "browserBytes": 218058752,
+      "rendererBytes": 985878528,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 360,
+      "completedRounds": 36795,
+      "privateBytes": 1432702976,
+      "browserBytes": 222879744,
+      "rendererBytes": 1036607488,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 420,
+      "completedRounds": 43509,
+      "privateBytes": 1514123264,
+      "browserBytes": 224485376,
+      "rendererBytes": 1112330240,
+      "rendererCount": 22
+    },
+    {
+      "minutes": 480,
+      "completedRounds": 49941,
+      "privateBytes": 1572081664,
+      "browserBytes": 225644544,
+      "rendererBytes": 1170677760,
+      "rendererCount": 22
+    }
+  ],
+  "gracefulExit": true,
+  "cleanupVerified": true,
+  "finalJournalSize": 4096,
+  "passed": true
+}

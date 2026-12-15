@@ -23,7 +23,7 @@
       },
       "extensionActionPatch": {
         "path": "scripts/patches/cef-extension-actions.patch",
-        "sha256": "bffdd35d8d4b8ea3baad34b2964b67e61b9dff09e1f77d02a64059822466faff"
+        "sha256": "cefdb80a28a284927e406d248fbf61d1b5a2358b107e8c0f71bf3012fc4dc11e"
       },
       "backgroundFrameRatePatch": {
         "path": "scripts/patches/cef-background-frame-rate.patch",
@@ -45,7 +45,7 @@
       },
       "extensionActionPatch": {
         "path": "scripts/patches/cef-extension-actions.patch",
-        "sha256": "bffdd35d8d4b8ea3baad34b2964b67e61b9dff09e1f77d02a64059822466faff"
+        "sha256": "cefdb80a28a284927e406d248fbf61d1b5a2358b107e8c0f71bf3012fc4dc11e"
       },
       "backgroundFrameRatePatch": {
         "path": "scripts/patches/cef-background-frame-rate.patch",

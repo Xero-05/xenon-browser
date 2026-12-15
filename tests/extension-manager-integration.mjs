@@ -105,9 +105,12 @@ try{
     await writeFile(resolve(directory,'worker.js'),'chrome.runtime.onInstalled.addListener(()=>{});\n');
     await writeFile(resolve(profile,'extensions','extensions.json'),JSON.stringify({version:1,extensions:[{id:extensionId,name:'Synthetic fixture extension',version:'1.0',folder,enabled:true}]}));
   }
-  browser=spawn(binary,[`--user-data-dir=${profile}`,`--broker-pipe=xenon-${run}`,'--test-extension-manager'],{windowsHide:true,stdio:'ignore',env:{...process.env,TEMP:resolve(profile,'temp'),TMP:resolve(profile,'temp')}});
+  browser=spawn(binary,[`--user-data-dir=${profile}`,`--broker-pipe=xenon-${run}`,'--test-extension-manager'],{windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,TEMP:resolve(profile,'temp'),TMP:resolve(profile,'temp')}});
+  browser.stderr.resume();
   let launchError;browser.once('error',error=>{launchError=error;});
-  await until(async()=>{if(launchError)throw launchError;if(browser.exitCode!==null)throw new Error(`Fixture exited during startup: ${browser.exitCode}`);try{await readFile(resolve(profile,'broker-state.json'));return true;}catch{return false;}});
+  await until(async()=>{if(launchError)throw launchError;
+    if(browser.exitCode===1459)throw new Error('Windows denied the sandbox desktop. Set XENON_TEST_BUILD_DIR to a local copy of the matching fixture build.');
+    if(browser.exitCode!==null)throw new Error(`Fixture exited during startup: ${browser.exitCode}`);try{await readFile(resolve(profile,'broker-state.json'));return true;}catch{return false;}});
   if(process.env.XENON_TEST_DEBUGGER){
     await mkdir(resolve(root,'out'),{recursive:true});
     debuggerProcess=spawn(process.env.XENON_TEST_DEBUGGER,['-p',String(browser.pid),'-y',[resolve(buildRoot,'auth-fixture/Release'),process.env.XENON_TEST_SYMBOL_PATH].filter(Boolean).join(';'),'-logo',resolve(root,'out',`${run}-debugger.log`),'-c','sxe -c ".echo XENON_FIXTURE_BREAKPOINT; .ecxr; kv; q" bpe; sxe -c ".echo XENON_FIXTURE_ACCESS_VIOLATION; .ecxr; kv; q" av; g'],{windowsHide:true,stdio:'ignore'});
@@ -115,7 +118,13 @@ try{
   }
   let originalTabs;
   if(process.env.XENON_TEST_EXTENSION_SURFACES==='1'){
-    console.log('Waiting for the Xenon test window to be active...');
+    // Surface APIs require the real foreground shell. Activate only the
+    // synthetic browser we just started, then check the native guard again.
+    if(!(await ready('panel-foreground')).foreground){
+      await runFile('pwsh.exe',['-NoProfile','-NonInteractive','-File',
+        resolve(root,'tests/fixtures/popup-windows.ps1'),'-ProcessId',String(browser.pid),'-Action','foreground'],
+        {windowsHide:true,timeout:15000});
+    }
     await until(async()=>(await ready('panel-foreground')).foreground,120000);await sleep(500);
   }
   if(process.env.XENON_TEST_EXTENSION_QUICKLIST==='1'){

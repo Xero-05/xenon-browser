@@ -20,4 +20,4 @@ If Windows denies the window station needed for sandboxed startup, Xenon now exp
 
 ## Engine and validation
 
-The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. A media-enabled release requires a clean source build and its own runtime, media, extension, installer and update checks. See [build instructions](BUILD.md) and [test selection](TESTING.md).
+The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. The [local media candidate](test-results/0.1.15-media-validation.json) passed packaged browser and playback checks. The unsigned installer was verified offline. The [stock endurance test](test-results/0.1.15-stock-soak.json) verified nearly one million clicks over eight hours and showed continued renderer memory growth. See [build instructions](BUILD.md) and [test selection](TESTING.md).

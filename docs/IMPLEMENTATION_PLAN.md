@@ -26,10 +26,11 @@ Base version 0.1.14. Target one coordinated Windows update, [0.1.15](RELEASE-0.1
 - [x] Update the stock engine and both source recipes to CEF 158.0.7, rebase the patches and verify the stock archive and license.
 - [x] Deliver the native setup wizard, live activity panel, nested virtual list and delayed chooser fixtures. Measure memory in the parallel benchmark and support timed soaks.
 - [x] Profile snapshot creation, serialization and disk flushes separately. Extract journal storage and verify durable dispatch, uncertain outcomes, migration and bounded retention.
-- [ ] Finish the matched Windows-decoder build and provenance audit. Recheck media, extension actions and release packaging with that build.
+- [x] Finish the matched Windows-decoder build and provenance audit. Recheck media, extension actions and release packaging with that build.
 - [x] Measure the empty and full journal at 5, 20, 40 and 63 tabs with page-state verification and memory samples.
 - [x] Resolve the socket listener warnings and repeat the 63-tab workload.
-- [ ] Run the eight-hour soak on an idle machine and set performance budgets from repeated runs. Measure first-task time with a new user.
+- [x] Run an eight-hour stock-engine soak alongside engine compilation. Track browser and renderer memory separately.
+- [ ] Investigate remaining renderer memory growth. Establish budgets from repeated idle-machine measurements and measure first-task time with a new user.
 
 ## Baseline on December 14, 2026 (0.1.14)
 
@@ -107,12 +108,31 @@ All 12 stock suites passed on the [corrected Windows run](https://github.com/Xer
 
 The 20-tab, 4-worker soak with a full journal was stopped after about 80 minutes to investigate memory growth. At the last five-minute sample it had verified 169,560 clicks. Renderer private memory rose from 757 to 822 MiB in a separate 30-minute comparison, while the main browser stayed near 200 MiB. Click target resolution was retaining DevTools object handles across actions. The follow-up gives each action a separate group and releases it in every affected target session after its callbacks drain. The revised benchmark tracks renderer and browser memory separately.
 
+The [repeat stock soak](test-results/0.1.15-stock-soak.json) verified all 998,820 clicks in eight hours (34.68 per second). Median queue time was 7.32 ms and p95 was 12.09 ms. The browser exited normally, the control pipe closed and 4,096 operations remained. Total private memory at 75 minutes dropped from 1,185 to 1,091 MiB across the two runs. Memory continued to grow in the repeat, from 1,245 MiB at four hours to 1,499 MiB at eight hours. Renderers accounted for 239 MiB of that increase. Both runs overlapped engine compilation. The workload passed its functional checks. Long-term memory stability is still open.
+
+The [Windows and Linux run with renderer cleanup](https://github.com/Xero-05/xenon-browser/actions/runs/49440804559) passed 30 native test groups, 12 stock live suites, the isolated installer lifecycle and the candidate update check. This run preceded the custom engine patch correction. The first custom compile stopped at the extension tab query because Chromium 158 no longer qualified its permission-scrubbing helper with `tabs_internal`. The corrected patch calls the same helper as the surrounding Chromium query.
+
+## Windows media build on December 15, 2026
+
+The next compile reached extension activation and failed on the new reference-counted event argument type. The revised patch uses Chromium's event arguments while keeping the original profile restriction. Both recipes passed their audit, migration and release script tests. The complete media distribution passed source, codec and binary provenance checks. All 30 native test groups, the build script's adapter and browser-script tests and five branding checks passed. The stable Windows x64 CEF index still matched the pin.
+
+Windows refused sandbox startup in the first test-only extension directory. Redirecting errors exposed the diagnostic after the initial timeout. The matching local copy initially lacked foreground focus, and Windows PowerShell rejected the unsigned foreground script. Using the project's popup window driver with PowerShell 7, the final isolated run passed all 33 checks. The synthetic manager, drawer and side-panel captures showed rendered content. The test used generated extensions and signed-out navigation. It did not approve a Store install or exercise physical input.
+
+- Production `Xenon.dll` SHA-256 `0ca421209d8a5324c967d8052d8c6567b512d41a7450f9bc6316bb45c827d5f1`
+- Test-only `XenonAuthTest.dll` SHA-256 `c7836d43681b4500768bd41ac3f0745b13a755719e45127fe0bd058b7e6a730a`
+- Shared `libcef.dll` SHA-256 `53e947944bcc1cde367cafbff07cf601e1d708d23c6332bd78c28265d2928483`
+
+The [media validation record](test-results/0.1.15-media-validation.json) binds the local unsigned installer and ZIP to this build. The ZIP passed all 1,374 file checks and six smoke checks in a local directory. At the restricted location the extracted browser reported access denied, returned 1459 and left the test profile unchanged. All 15 live suites passed on the matching production binaries, including H.264/AAC, WebM and foreground/background frame pacing. The native updater selected the actual local installer from simulated release metadata for a 0.1.14 client and verified its checksum without launching setup.
+
+The isolated hosted installer tests use a synthetic payload. They do not establish a completed installation of the local media package. Physical UI, mixed DPI and clean-machine upgrade of an installed media build remain separate checks. The ZIP predates this final results entry. Keep these local artifacts separate from the stock CI artifacts.
+
 ## Release checklist
 
 - [x] Review engine freshness and record the selected engine, recipe and outstanding update gaps. Follow [BUILD](BUILD.md#cef-security-maintenance).
-- [ ] Run native tests, adapter typecheck and tests, bootstrap checks, branding checks and the Windows workflow. Retain failures alongside reruns.
-- [ ] Resolve the copied-build startup failure on the project drive and verify both extraction locations on the final distribution.
-- [ ] Verify the runtime archive, extracted-package smoke test, binary-bound live suites, installer lifecycle and normal update path. Follow [TESTING](TESTING.md).
+- [x] Run native tests, adapter typecheck and tests, bootstrap checks, branding checks and the Windows workflow. Retain failures alongside reruns.
+- [x] Verify normal startup in a local folder and a controlled refusal without profile changes at the restricted location on the final distribution.
+- [x] Verify the runtime archive, extracted-package smoke test, binary-bound live suites, isolated installer lifecycle and pre-publication updater checks. Follow [TESTING](TESTING.md).
+- [ ] After publication, verify the public asset digest and native discovery of 0.1.15 from 0.1.14. Do not install over a personal profile for testing.
 - [x] Exercise pairing, interruption, ownership transfer and review with synthetic data on Windows. Record physical input and mixed-DPI coverage separately from fixture results.
 - [x] Review [signing preparation](SIGNING.md). The current pipeline remains unsigned. Publisher verification, timestamping, installer naming and updater compatibility must be coordinated before switching channels.
 - [x] Update version metadata, both READMEs, guides, release notes and sanitized validation records together.

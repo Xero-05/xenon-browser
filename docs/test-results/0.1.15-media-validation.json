@@ -1,0 +1,116 @@
+{
+  "version": "0.1.15",
+  "scope": "Local Windows x64 candidate using the audited media build, December 15, 2026. Synthetic profiles. No publication or installation.",
+  "signed": false,
+  "artifacts": {
+    "Xenon-0.1.15-windows-x64-unsigned.zip": {
+      "bytes": 247877015,
+      "sha256": "ccf8dd0e5261042c62659988274424c1f34be88519be8cf443bb25463392411f"
+    },
+    "Xenon-0.1.15-windows-x64-setup-unsigned.exe": {
+      "bytes": 214327629,
+      "sha256": "721a26a370fe63407ad8d855336647d0079a3c20a112fd0c4efa39367c1e3e45"
+    }
+  },
+  "sha256": {
+    "Xenon.exe": "edf3562ec26a8f11ecf8a1efdf851a0e07bb88e65c709c78c1b2e02471819aaa",
+    "Xenon.dll": "0ca421209d8a5324c967d8052d8c6567b512d41a7450f9bc6316bb45c827d5f1",
+    "libcef.dll": "53e947944bcc1cde367cafbff07cf601e1d708d23c6332bd78c28265d2928483",
+    "xenon-codec-build.json": "e454959c4337640ed83356cfee85513035eb5dbfd36a78c0bdce84a83203b789",
+    "adapter/dist/src/cli.js": "460bef8012c301a631f411186224dd40c3fcfaba344693741a3dea3592c42d31",
+    "adapter/dist/src/evidence-export.js": "ba1e6244c271d5b62ffca8f59a324552f6e45ba3b150d2848ded243333cd3de1",
+    "adapter/dist/src/host-setup.js": "b41d5e110de9acf8af9a9bfe836c333ba118d37737b5336c5a05c538dc6eccd5",
+    "adapter/dist/src/human-activity.js": "fd6db6d07f2623cc7e01991d6d928a068ac5dbd3dd3d8dce4079ec8298567da9",
+    "adapter/dist/src/ipc.js": "1a24765c18409bc10ac2c176d0cda36dce65642f7217ddfa2f7011cc7f8f7189",
+    "adapter/dist/src/private-config.js": "71b694b3ab29b9c337bbc5faaa5a2894676fc043c5b9f032603a927b26cf88c2",
+    "adapter/dist/src/scoped-client.js": "6138b2d299c85c6d2720a4d9964cdaca8a14fdddd1fd899ea1a955407f1505c2",
+    "adapter/dist/src/server.js": "fab31f3ac796c89b4816bff0cf1d35f7ceaa0743b818a2df24d87dff40681e96"
+  },
+  "archiveFilesVerified": 1374,
+  "extractedSmokeChecks": 6,
+  "restrictedStartup": {
+    "exitCode": 1459,
+    "win32Error": 5,
+    "settingsUnchanged": true
+  },
+  "live": {
+    "unchanged": true,
+    "passed": true,
+    "suites": [
+      {
+        "suite": "functional-improvements-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "batch-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "visibility-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "worker-lifecycle-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "upload-entry-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "upload-entry-integration --oracle-observation",
+        "exitCode": 0
+      },
+      {
+        "suite": "scroll-container-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "textarea-fallback-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "persistence-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "theme-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "passkey-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "media-integration --windows-codecs",
+        "exitCode": 0
+      },
+      {
+        "suite": "media-integration",
+        "exitCode": 0
+      },
+      {
+        "suite": "frame-pacing-integration",
+        "exitCode": 0
+      }
+    ]
+  },
+  "extensionManager": {
+    "driver": "XenonAuthTest",
+    "applicationDllSha256": "c7836d43681b4500768bd41ac3f0745b13a755719e45127fe0bd058b7e6a730a",
+    "engineDllSha256": "53e947944bcc1cde367cafbff07cf601e1d708d23c6332bd78c28265d2928483",
+    "physicalUi": false,
+    "checksPassed": 33,
+    "storeInstallApproved": false
+  },
+  "updater": {
+    "previous": "0.1.14",
+    "metadata": "simulated",
+    "installerDigestVerified": true,
+    "installerLaunched": false
+  }
+}
