@@ -145,8 +145,8 @@ try {
       <p>Paragraph text three for compaction testing.</p>
       <p>Paragraph text four for compaction testing.</p>
       <input id="note" aria-label="Note" placeholder="Note">
-      <button id="hoverBtn">Hover Target</button>
       <button id="submitBtn">Submit Action</button>
+      <button id="hoverBtn">Hover Target</button>
       <button id="mutateBtn">Trigger Async</button>
       <button id="staleBtn">Morphing Button</button>
       <a id="popupLink" href="/popup" target="_blank">Open Popup Tab</a>
@@ -158,11 +158,19 @@ try {
       <button id="belowFoldBtn">Below Fold Action</button>
       <div id="belowFoldStatus">BelowFold:0</div>
       <script>
-        let hovered = 0, submitted = 0, enterPressed = 0, belowFold = 0;
-        const log = () => { document.querySelector('#log').textContent = 'H:' + hovered + ' S:' + submitted + ' E:' + enterPressed + ' V:' + document.querySelector('#note').value; };
-        document.querySelector('#hoverBtn').addEventListener('mouseenter', () => { hovered++; log(); });
-        document.querySelector('#submitBtn').addEventListener('click', () => { submitted++; log(); });
-        document.querySelector('#note').addEventListener('keydown', e => { if (e.key === 'Enter') { enterPressed++; log(); } });
+        let belowFold = 0;
+        // Earlier pointer paths can cross this button, including the move to
+        // fill the field. Count only entries between Enter and submission.
+        // The hover target sits beyond Submit, off the direct path to it.
+        const events = [];
+        const log = () => { document.querySelector('#log').textContent = 'Batch events: ' + events.join(', '); };
+        document.querySelector('#note').addEventListener('keydown', e => {
+          if (e.key === 'Enter') { events.push('Enter ' + e.target.value); log(); }
+        });
+        document.querySelector('#hoverBtn').addEventListener('mouseenter', () => {
+          if (events.length && !events.includes('submit')) { events.push('hover'); log(); }
+        });
+        document.querySelector('#submitBtn').addEventListener('click', () => { events.push('submit'); log(); });
         document.querySelector('#mutateBtn').addEventListener('click', () => {
           document.querySelector('#status').textContent = 'Loading Async...';
           fetch('/async-result').then(r => r.text()).then(text => { document.querySelector('#status').textContent = text; });
@@ -287,7 +295,7 @@ try {
     assert.equal(finalMatch.matchedText, 'async complete ok');
   });
 
-  await check('xenon_batch executes fill + hover + key + click atomically and reflects in page state', async () => {
+  await check('xenon_batch fills the field, presses Enter, hovers and submits in order', async () => {
     const obs = await observe({ interactiveOnly: true });
     const input = obs.nodes.find(n => n.role === 'textbox');
     const hoverBtn = obs.nodes.find(n => n.name === 'Hover Target');
@@ -303,8 +311,9 @@ try {
       ],
     })).structuredContent;
     assert.equal(batched.status, 'completed', JSON.stringify(batched));
-    const after = await observe({ query: 'H:' });
-    assert(after.nodes.some(n => n.name.includes('H:1 S:1 E:1 V:hello')), JSON.stringify(after.nodes));
+    assert.deepEqual(batched.steps.map(step => step.action), ['fill', 'key', 'hover', 'click']);
+    const after = await observe({ query: 'Batch events:' });
+    assert(after.nodes.some(n => n.name === 'Batch events: Enter hello, hover, submit'), JSON.stringify(after.nodes));
   });
 
   await check('stale_element includes structured staleReason when element identity changes', async () => {

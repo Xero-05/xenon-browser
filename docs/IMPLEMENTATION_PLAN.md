@@ -101,6 +101,8 @@ The native updater found no newer eligible release for 0.1.15. Starting from a s
 
 The first hosted Windows build passed all 29 native tests but exposed a stale packaging requirement. CEF 158 supplies `dxcompiler.dll` without `dxil.dll`. An older local build had left `dxil.dll` in the output, so the earlier stock ZIP above must be discarded for release purposes. The revised package excludes it and verification rejects that stale archive.
 
+After the packaging correction, the hosted build passed archive verification, isolated installation, upgrade, profile preservation, uninstall, the offline updater check and extracted-package smoke tests. The functional suite counted two pointer entries on its hover target over the lifetime of the page. Its batch check now verifies the filled value at Enter, exactly one subsequent hover and a single submission in that order. The other 11 stock suites passed on that run.
+
 ## Release checklist
 
 - [x] Review engine freshness and record the selected engine, recipe and outstanding update gaps. Follow [BUILD](BUILD.md#cef-security-maintenance).
