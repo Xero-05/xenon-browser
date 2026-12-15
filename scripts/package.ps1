@@ -22,7 +22,7 @@ $taskLock = Get-Content -LiteralPath (Join-Path $taskRoot 'dependencies.lock.jso
 $taskEngine = Get-XenonEngineProvenance -Directory $taskApp -Engine (Join-Path $taskApp 'libcef.dll') -Lock $taskLock -Release:$RequireReleaseEngine
 New-Item -ItemType Directory -Force -Path $taskPackage,(Join-Path $taskPackage 'runtime'),(Join-Path $taskPackage 'adapter/dist/src') | Out-Null
 # Copy runtime-only files. Never copy profiles, test binaries, archives or symbols.
-$taskRuntimeNames = @('Xenon.exe','Xenon.dll','libcef.dll','chrome_elf.dll','d3dcompiler_47.dll','dxcompiler.dll','dxil.dll','icudtl.dat','chrome_100_percent.pak','chrome_200_percent.pak','resources.pak','v8_context_snapshot.bin','vk_swiftshader.dll','vk_swiftshader_icd.json','vulkan-1.dll','CEF-LICENSE.txt','Chromium-CREDITS.html')
+$taskRuntimeNames = @('Xenon.exe','Xenon.dll','libcef.dll','chrome_elf.dll','d3dcompiler_47.dll','dxcompiler.dll','icudtl.dat','chrome_100_percent.pak','chrome_200_percent.pak','resources.pak','v8_context_snapshot.bin','vk_swiftshader.dll','vk_swiftshader_icd.json','vulkan-1.dll','CEF-LICENSE.txt','Chromium-CREDITS.html')
 foreach ($item in $taskRuntimeNames) { Copy-Item -LiteralPath (Join-Path $taskApp $item) -Destination $taskPackage }
 if ($taskEngine.Manifest) { Copy-Item -LiteralPath $taskEngine.Manifest -Destination $taskPackage }
 Write-Host "Packaging the $($taskEngine.Kind) CEF engine (libcef.dll SHA-256 $($taskEngine.LibcefSha256))"

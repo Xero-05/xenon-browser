@@ -99,6 +99,8 @@ A synthetic version 2 profile retained pairing, workspace restrictions, exact ac
 
 The native updater found no newer eligible release for 0.1.15. Starting from a simulated 0.1.13, it downloaded and verified the published 0.1.14 installer (206,631,063 bytes) in disposable storage without launching setup. Discovery of 0.1.15 itself requires publication.
 
+The first hosted Windows build passed all 29 native tests but exposed a stale packaging requirement. CEF 158 supplies `dxcompiler.dll` without `dxil.dll`. An older local build had left `dxil.dll` in the output, so the earlier stock ZIP above must be discarded for release purposes. The revised package excludes it and verification rejects that stale archive.
+
 ## Release checklist
 
 - [x] Review engine freshness and record the selected engine, recipe and outstanding update gaps. Follow [BUILD](BUILD.md#cef-security-maintenance).

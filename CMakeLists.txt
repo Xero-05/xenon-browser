@@ -115,7 +115,10 @@ if(XENON_BUILD_BROWSER)
     target_compile_options(cef_web_store_tests PRIVATE /EHsc /utf-8)
   endif()
   set_target_properties(Xenon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app")
+  # CEF 158 ships dxcompiler without dxil. Clear the obsolete runtime
+  # previously copied into incremental builds before copying the current set.
   add_custom_command(TARGET Xenon POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:Xenon>/dxil.dll"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CEF_ROOT}/Release" "$<TARGET_FILE_DIR:Xenon>"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CEF_ROOT}/Resources" "$<TARGET_FILE_DIR:Xenon>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CEF_ROOT}/Release/bootstrap.exe" "$<TARGET_FILE_DIR:Xenon>/Xenon.exe"
@@ -134,6 +137,7 @@ if(XENON_BUILD_BROWSER)
     target_link_libraries(XenonAuthTest PRIVATE xenon_core libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} comdlg32 comctl32 cryptui dwmapi uxtheme gdiplus ole32 oleaut32 uiautomationcore shell32 shlwapi wtsapi32)
     set_target_properties(XenonAuthTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/auth-fixture" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/auth-fixture")
     add_custom_command(TARGET XenonAuthTest POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:XenonAuthTest>/dxil.dll"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${CEF_ROOT}/Release" "$<TARGET_FILE_DIR:XenonAuthTest>"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${CEF_ROOT}/Resources" "$<TARGET_FILE_DIR:XenonAuthTest>"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CEF_ROOT}/Release/bootstrap.exe" "$<TARGET_FILE_DIR:XenonAuthTest>/XenonAuthTest.exe"
