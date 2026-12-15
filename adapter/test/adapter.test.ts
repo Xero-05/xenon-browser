@@ -24,6 +24,12 @@ test('package metadata and the MCP server version come from the root VERSION', a
   assert.equal(pkg.version, releaseVersion, 'package.json version must match VERSION');
   assert.equal(lock.version, releaseVersion, 'package-lock.json version must match VERSION');
   assert.equal(lock.packages[''].version, releaseVersion, 'package-lock.json root package version must match VERSION');
+  const guide = await readFile(new URL('docs/GETTING_STARTED.md', repositoryRoot), 'utf8');
+  const installer = 'Xenon-' + releaseVersion + '-windows-x64-setup-unsigned.exe';
+  assert.ok(guide.includes('/releases/tag/v' + releaseVersion + ')'), 'Installation link must match VERSION');
+  assert.ok(guide.includes(installer + '.sha256') && guide.includes(".\\" + installer + "'"), 'Checksum example must match VERSION');
+  const userGuide = await readFile(new URL('docs/USER_GUIDE.md', repositoryRoot), 'utf8');
+  assert.ok(userGuide.includes('**' + releaseVersion + '**'), 'User guide must match VERSION');
 });
 
 test('ACL tools run from absolute System32 paths, never the current directory', () => {
@@ -163,6 +169,18 @@ for (const era of ['legacy', 'modern'] as const) {
       assert.match(instructions, /user approval or system authority does not grant either/);
       assert.match(instructions, /not a complete defense/);
       const listed = await client.listTools();
+      const expectedNames = listed.tools.map(t => t.name).sort();
+      for (const doc of ['README.md', 'README.zh-CN.md', 'docs/MCP.md']) {
+        const markdown = await readFile(new URL(doc, repositoryRoot), 'utf8');
+        const names = [...new Set(markdown.split(/\r?\n/).filter(line => line.startsWith('| `xenon_'))
+          .flatMap(line => line.split('|')[1]!.match(/xenon_[a-z_]+/g) ?? []))].sort();
+        assert.deepEqual(names, expectedNames, doc + ' tool list must match SDK discovery');
+        if (doc.startsWith('README')) {
+          assert.ok(markdown.includes('MCP-' + names.length + '%20tools-') &&
+            markdown.includes('**' + names.length + (doc === 'README.md' ? ' tools**' : ' 个工具**')), doc + ' tool count');
+          assert.ok(markdown.includes('docs/RELEASE-' + releaseVersion + '.md'), doc + ' release notes');
+        }
+      }
       assert.ok(listed.tools.some(t => t.name === 'xenon_control'));
       const retirement = listed.tools.find(t => t.name === 'xenon_worker_retire');
       assert.ok(retirement);
@@ -201,6 +219,22 @@ for (const era of ['legacy', 'modern'] as const) {
         assert.equal(rejected.isError, true, `${name} must reject unsupported worker parameters`);
       }
       const scope = { agentSessionId: 'worker', workspaceId: 'workspace', tabId: 'tab' };
+      const scoped = new ScopedXenonTab(client, scope);
+      const wait = { timeoutMs: 500, waitForHelpResolution: true };
+      assert.deepEqual((await scoped.waitReady(wait)).structuredContent, { method: 'control.wait_ready', params: { ...scope, ...wait } });
+      assert.throws(() => scoped.call('xenon_wait_ready', { tabId: 'other-tab' }), /cannot be overridden/);
+      const lookup = { folderId: 'folder', relativePath: 'reports/annual.pdf' };
+      assert.deepEqual((await scoped.files(lookup)).structuredContent?.params, {
+        agentSessionId: scope.agentSessionId, workspaceId: scope.workspaceId, ...lookup,
+      });
+      // Exercise routing with a recording client. No action here may reach a browser.
+      const recorder = new ScopedXenonTab({ async callTool(request) {
+        assert.deepEqual(request.arguments, scope, request.name);
+        return { content: [] };
+      } }, scope);
+      for (const tool of listed.tools) {
+        if (tool.inputSchema.required?.includes('tabId')) await recorder.call(tool.name);
+      }
       const attentionTool = listed.tools.find(t => t.name === 'xenon_attention');
       assert.ok(attentionTool);
       assert.equal(attentionTool.annotations?.readOnlyHint, false);

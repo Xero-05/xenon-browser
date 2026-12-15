@@ -1,4 +1,7 @@
 #include "xenon/broker.hpp"
+#include "xenon/operation_journal.hpp"
+#include "xenon/agent_setup.hpp"
+#include <sqlite3.h>
 #include "xenon/local_security.hpp"
 #include "xenon/pipe_server.hpp"
 #include "xenon/dialog_notices.hpp"
@@ -1310,6 +1313,119 @@ void uncertain_outcomes(const std::filesystem::path& directory) {
     require(code(result) == error && result["dispatchStatus"] == "dispatched", "Uncertain outcomes preserve the engine error and factual dispatch status");
   }
 }
+void version_two_upgrade(const std::filesystem::path& directory) {
+  std::filesystem::create_directories(directory);
+  const auto path=directory/"broker-state.json";
+  const auto token=local_security::random_hex(32);
+  const Json policy{{"interaction",true},{"savedAccounts",true},{"maxWorkers",2},{"automaticWorkspaces",false}};
+  const Json access{{"interaction",false},{"savedAccounts",true},{"uploads",true}};
+  const Json client{{"id","fixture"},{"tokenHash",local_security::sha256(token)},{"policy",policy}};
+  const Json workspace{{"id","retained"},{"displayName","Saved workspace"},{"clients",Json::array({"fixture"})},
+                       {"access",{{"fixture",access}}},{"agentsCanCloseTabs",false}};
+  const Json grant{{"clientId","fixture"},{"workspaceId","retained"},{"accountId","synthetic"},{"origin","https://example.test"}};
+  const Json operation{{"clientId","fixture"},{"operationId","in-flight"},{"state","pending_dispatch"},{"workspaceId","retained"}};
+  const Json saved{{"version",2},{"clients",Json::array({client})},{"workspaces",Json::array({workspace})},
+                   {"accountGrants",Json::array({grant})},{"operations",Json::array({operation})}};
+  {std::ofstream file(path);file<<saved.dump();}
+  for(int start=0;start<2;++start){
+    FakeEngine engine;
+    Broker broker(engine,directory);
+    require(call(broker,"upgrade","hello",{{"clientId","fixture"},{"token",token}}).value("ok",false),"Version 2 pairing survives upgrade and restart");
+    const auto rows=call(broker,"upgrade","workspaces.list")["result"]["workspaces"];
+    require(rows.size()==1&&rows[0]["workspaceId"]=="retained"&&rows[0]["displayName"]=="Saved workspace"&&
+            rows[0]["agentsCanCloseTabs"]==false,"Upgrade retains workspace identity and close policy");
+    require(rows[0]["effectivePermissions"]==Capabilities{false,false,false,true}.json(),"Upgrade respects both levels of permissions");
+    const auto state=broker.state();
+    require(state["accountGrants"]==saved["accountGrants"]&&state["clients"][0]["policy"]["maxWorkers"]==2,"Exact account scope and worker limit survive");
+    require(code(create_only(broker,"upgrade"))=="WORKSPACE_CREATION_DENIED","No implicit legacy creation grant");
+    require(call(broker,"upgrade","operations.get",{{"operationId","in-flight"}})["result"]["state"]=="outcome_unknown"&&
+            engine.call_count()==0,"Uncertain version 2 operation is never replayed");
+    Json updated;
+    std::ifstream(path)>>updated;
+    require(updated["version"]==3&&!updated.contains("operations"),"Upgrade durably moves operations out of the grants file");
+  }
+}
+
+void setup_and_journal(const std::filesystem::path& directory) {
+  const auto path = directory / "broker-state.json";
+  const auto database = directory / "broker-operations.sqlite3";
+  std::filesystem::create_directories(directory);
+  const std::string token(64,'a');
+  Json saved{{"version",1},{"clients",Json::array({{{"id","fixture"},{"tokenHash",local_security::sha256(token)}}})},
+             {"workspaces",Json::array()},{"operations",Json::array()}};
+  for(size_t i=0;i<journal::capacity;++i) saved["operations"].push_back(
+    {{"clientId","fixture"},{"operationId","legacy-"+std::to_string(i)},{"state",i==1?"pending_dispatch":"completed"},
+     {"target","never-store-this-argument"}});
+  {std::ofstream file(path);file<<saved.dump();}
+  const Json creds{{"clientId","fixture"},{"token",token}};
+  {
+    FakeEngine engine; Broker broker(engine,directory);
+    require(call(broker,"old","hello",creds).value("ok",false),"Legacy client can reconnect");
+    require(call(broker,"old","operations.get",{{"operationId","legacy-1"}})["result"]["state"]=="outcome_unknown","Legacy pending remains uncertain");
+    auto a=worker(broker,"old","Migrated worker");
+    for(int i=0;i<22;++i){
+      const auto id="fixture-quoted-\"-"+std::to_string(i);
+      auto p=action_params(broker,a,id);
+      p["text"]="never-store-this-argument";
+      broker.dispatch("old",{{"method","page.click"},{"params",p}},[](Json){});
+      engine.wait_pending(1);
+      if(!i){
+        Json state;std::ifstream(path)>>state;
+        require(state["version"]==3&&!state.contains("operations"),"Migration switched grants after importing operations");
+        journal::Store reader;reader.open(directory,false);
+        const auto entries=reader.read(state["journalId"]);
+        require(entries.size()==journal::capacity&&entries.front()["operationId"]=="legacy-1","Oldest terminal evicted first");
+        require(entries.back()["operationId"]==id&&entries.back()["state"]=="pending_dispatch","Intent is durable before effect");
+        require(entries.dump().find("never-store-this-argument")==std::string::npos,"Recovery allowlist discards arguments on migration and dispatch");
+      }
+      engine.complete(id,success({{"body","never-store-this-result"}}));
+    }
+    auto activity=broker.recent_activity();
+    require(activity.size()==20&&activity[0]["sequence"]=="22"&&activity[0]["method"]=="page.click","Activity is bounded and newest first");
+    require(activity.dump().find("never-store")==std::string::npos&&activity.dump().find("fixture-quoted")==std::string::npos,"Activity omits typed values, operation IDs and results");
+    sqlite3* writer{};
+    const auto filename=database.u8string();
+    require(sqlite3_open_v2(reinterpret_cast<const char*>(filename.c_str()),&writer,SQLITE_OPEN_READWRITE,nullptr)==SQLITE_OK,"Open independent test writer");
+    sqlite3_busy_timeout(writer,3000);
+    require(sqlite3_exec(writer,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr)==SQLITE_OK,"Hold SQLite write transaction");
+    auto p=action_params(broker,a,"locked-journal");
+    auto done=std::make_shared<std::promise<Json>>();auto future=done->get_future();
+    broker.dispatch("old",{{"method","page.click"},{"params",p}},[done](Json r){done->set_value(std::move(r));});
+    const auto result=await_result(future);
+    sqlite3_exec(writer,"ROLLBACK",nullptr,nullptr,nullptr);sqlite3_close(writer);
+    require(code(result)=="JOURNAL_UNAVAILABLE"&&result["dispatchStatus"]=="not_dispatched"&&!engine.pending_count(),"Failed commit cannot dispatch");
+  }
+  {
+    FakeEngine engine;Broker broker(engine,directory);
+    require(call(broker,"new","hello",creds).value("ok",false)&&broker.recent_activity().empty(),"Activity does not survive restart");
+    require(call(broker,"new","operations.get",{{"operationId","fixture-quoted-\"-21"}})["result"]["state"]=="completed","Last completed action retained");
+    require(engine.call_count()==0,"Migration and restart never replay input");
+    for(bool interaction:{false,true}){
+      const std::string connection=interaction?"typed":"reader",name="Xenon host "+connection;
+      Json paired;
+      broker.dispatch(connection,{{"method","pair.request"},{"params",{{"name",name}}}},[&](Json r){paired=std::move(r);});
+      auto pending=broker.state()["pairings"];
+      auto id=setup::pending_request(pending,name);
+      require(!id.empty()&&broker.approve_setup(id,"somebody else",true).empty()&&paired.is_null(),"Wizard matches the displayed request only");
+      const auto workspace=broker.approve_setup(id,name,interaction);
+      require(!workspace.empty()&&paired.value("ok",false),"Explicit approval creates an isolated workspace");
+      auto grants=call(broker,connection,"workspaces.list")["result"]["workspaces"];
+      require(grants.size()==1&&grants[0]["workspaceId"]==workspace,"Wizard never shares an existing workspace");
+      auto access=grants[0]["effectivePermissions"];
+      require(access["interaction"]==interaction&&!access["uploads"].get<bool>()&&!access["downloads"].get<bool>()&&!access["savedAccounts"].get<bool>(),"Only selected interaction is granted");
+      require(code(create_only(broker,connection))=="WORKSPACE_CREATION_DENIED","Automatic workspace creation stays disabled");
+      Json opened;broker.open_human_tab(workspace,"about:blank",[&](Json r){opened=r;});
+      auto reader=create_only(broker,connection,workspace);
+      auto params=Json{{"workspaceId",workspace},{"agentSessionId",reader["result"]["agentSessionId"]},{"tabId",opened["result"]["tabId"]}};
+      require(call(broker,connection,"page.observe",params).value("ok",false),"Guided task observes a human tab");
+      params.erase("tabId");params["url"]="https://example.test/";
+      require(call(broker,connection,"tabs.create",params).value("ok",false)==interaction,"Only interactive preset creates tabs");
+    }
+  }
+  { Json state;std::ifstream(path)>>state;state["journalId"]="wrong-journal";std::ofstream(path)<<state; }
+  bool refused=false;try{FakeEngine engine;Broker broker(engine,directory);}catch(const std::runtime_error&){refused=true;}
+  require(refused,"Never silently recreate an unrelated recovery journal");
+}
 void persistence_and_deny(const std::filesystem::path& directory) {
   Json credentials;
   { FakeEngine engine; Broker broker(engine, directory); credentials = pair(broker, "first", "Persistent host"); auto session = worker(broker, "first", "persistent worker");
@@ -1526,6 +1642,8 @@ int main() {
     persistent_attention(root / "persistent-attention");
     agent_tab_close_setting(root / "agent-tab-close");
     concurrent_workers_and_disconnect(root / "concurrency");
+    version_two_upgrade(root / "version-two-upgrade");
+    setup_and_journal(root / "setup-journal");
     persistence_and_deny(root / "persistence");
     observation_races(root / "observation-races");
     revoked_metadata(root / "revoked-metadata");

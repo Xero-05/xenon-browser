@@ -12,14 +12,14 @@
 
 Downloads use HTTPS with certificate validation, a 30-second connection limit, a 45-second low-speed limit (below 1 KiB/s), and a five-minute limit per attempt. Transient failures receive at most three attempts with bounded backoff. A unique `.part` file becomes a usable cache entry only after its pinned SHA-256 matches. Existing cached downloads are verified on every bootstrap; a corrupt cached file is discarded and fetched again. HTTP errors such as 404, certificate verification errors and digest mismatches fail without repeated retries. Interrupted partial files are never reused or cached.
 
-The console reports the dependency, attempt, host, elapsed time and received byte count every ten seconds, then the HTTP/transfer result and hash verification. CEF extraction uses 7-Zip to decompress bzip2 into an on-disk tar archive, then Windows' `System32/tar.exe` to unpack it. The two stages share a five-minute limit, print tool versions, and report file counts/bytes every 30 seconds. This avoids the observed hosted Windows tar stall on the large bzip2 archive, binary PowerShell pipelines, and accidentally selecting Git's GNU tar, which can interpret drive-letter paths as remote locations. Extraction has completion markers tied to the verified archive digest. Interrupted extraction is retried instead of treating the first extracted file as success. TLS checks and pinned digests are never bypassed. `curl.exe` ignores user curl configuration; bootstrap does not accept arbitrary mirror URLs or credentials.
+The console reports the dependency, attempt, host, elapsed time and received byte count every ten seconds, then the HTTP/transfer result and hash verification. CEF extraction uses 7-Zip to decompress bzip2 or XZ into an on-disk tar archive, then Windows' `System32/tar.exe` to unpack it. The two stages share a five-minute limit, print tool versions, and report file counts/bytes every 30 seconds. This avoids the observed hosted Windows tar stall on the large bzip2 archive, binary PowerShell pipelines, and accidentally selecting Git's GNU tar, which can interpret drive-letter paths as remote locations. Extraction has completion markers tied to the verified archive digest. Interrupted extraction is retried instead of treating the first extracted file as success. TLS checks and pinned digests are never bypassed. `curl.exe` ignores user curl configuration; bootstrap does not accept arbitrary mirror URLs or credentials.
 
 Windows CI caches only downloaded archives and the JSON header, keyed by the full dependency lockfile, operating system and architecture. It never caches extracted dependency trees or partial transfers, and bootstrap rechecks cached hashes before use. The workflow runs `bootstrap.ps1 -DownloadOnly`, saves the verified downloads immediately, and then runs extraction separately. The cache therefore survives a later extraction or build failure. A cache service failure falls back to ordinary downloads. Fetching has a 20-minute step budget and extraction an eight-minute step budget inside the existing 45-minute job budget. On a persistently corrupt shared cache, remove that Actions cache entry; immutable exact-key caches cannot be repaired in place.
 
 For download/CI changes, run the focused regression harness rather than the browser acceptance suites:
 
 ```powershell
-node --test tests/bootstrap-download-tests.mjs tests/bootstrap-extract-tests.mjs
+node --test tests/bootstrap-download-tests.mjs tests/bootstrap-extract-tests.mjs tests/cef-freshness-tests.mjs
 ```
 
 These use actual PowerShell and curl against a generated loopback HTTP fixture, plus a small archive extracted while a different executable shadows `tar.exe` on PATH. They cover verification, cache repair, retries, interrupted transfers, bounded timeouts and selecting the correct Windows extractor. Production dependency URLs remain HTTPS-only. Use `./scripts/bootstrap.ps1` to verify the currently cached pinned dependencies; the full CI run checks a fresh Windows checkout.
@@ -68,7 +68,15 @@ Protected HTTPS sign-in tests use a separate build target. Configure with `-DXEN
 ./scripts/package.ps1
 ```
 
-Packaging requires built browser and adapter output. It creates a fresh staging directory under `dist/`, installs only the locked production npm dependencies there, copies the pinned Node runtime and CEF runtime/resources, includes project and dependency licenses, creates the Windows x64 ZIP and writes a SHA-256 checksum. Generated runtime profiles are never packaged. Current packages are **unsigned releases**. `VERSION` drives the native application and CMake project versions, the default package name and the version the MCP server reports; packaging refuses a browser DLL built for a different version. It must be `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-alpha.N` without leading zeros, which the CMake configuration, installer builder and package verifier all enforce. When preparing a release, update the `version` fields in `package.json` and `package-lock.json` to match it; adapter tests fail on a mismatch.
+Packaging requires built browser and adapter output. It creates a fresh staging directory under `dist/`, installs only the locked production npm dependencies there, copies the pinned Node runtime and CEF runtime/resources, includes project and dependency licenses, creates the Windows x64 ZIP and writes a SHA-256 checksum. Generated runtime profiles are never packaged. Current packages are **unsigned releases**. `VERSION` drives the native application and CMake project versions, the default package name and the version the MCP server reports; packaging refuses a browser DLL built for a different version. It must be `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-alpha.N` without leading zeros, which the CMake configuration, installer builder and package verifier all enforce. When preparing a release, update the `version` fields in `package.json` and `package-lock.json`, the release links and tool counts in both READMEs, the User Guide version and Getting Started installer examples. The adapter tests check them against `VERSION` and SDK tool discovery.
+
+After verifying the ZIP and running the extracted-package smoke test, run the shared acceptance suites from the checkout against that same extracted directory.
+
+```powershell
+./tests/live-suites.ps1 -PackageDirectory $extractedPackage
+```
+
+The runner checks the extracted browser executable, application and engine DLLs, engine provenance manifest when present, and adapter JavaScript against the package manifest and local build. It runs the live fixtures serially on that build and rechecks hashes on completion. Local Windows-decoder builds also run Windows codec, WebM and frame-pacing tests. Run the separate extension fixture on engine changes. See [test selection](TESTING.md#repeatable-checks).
 
 ## Windows installer and update publication
 
@@ -102,9 +110,9 @@ Visual Studio 2022 C++ tools with the C++ ATL component
 Tools). The first build can take hours:
 
 ```powershell
-./scripts/build-cef-media.ps1 -WorkDirectory E:\XenonCefMedia-154 -Python C:\Python312\python.exe
+./scripts/build-cef-media.ps1 -WorkDirectory D:\XenonCefMedia-158 -Python C:\Python312\python.exe
 $cefVersion = (Get-Content ./dependencies.lock.json -Raw | ConvertFrom-Json).cef.version
-$cefMedia = "E:\XenonCefMedia-154\chromium\src\cef\binary_distrib\cef_binary_${cefVersion}_windows64_minimal"
+$cefMedia = "D:\XenonCefMedia-158\chromium\src\cef\binary_distrib\cef_binary_${cefVersion}_windows64_minimal"
 ./scripts/build.ps1 -CefRoot $cefMedia -Test
 node tests/media-integration.mjs --windows-codecs
 node tests/media-integration.mjs
@@ -210,7 +218,7 @@ build. It needs its own work directory, marked `xenon-engine-source.json`; a
 codec work directory is never reused for it:
 
 ```powershell
-./scripts/build-cef-media.ps1 -Recipe Engine -WorkDirectory E:\XenonCefEngine-154 -Python C:\Python312\python.exe
+./scripts/build-cef-media.ps1 -Recipe Engine -WorkDirectory E:\XenonCefEngine-158 -Python C:\Python312\python.exe
 ```
 
 After building, the audit checks GN's effective `proprietary_codecs` and
@@ -239,7 +247,7 @@ A prerelease is never marked latest. `cef.engineArchive` then pins:
 
 ```json
 "engineArchive": {
-  "url": "https://github.com/Xero-05/xenon-browser/releases/download/cef-engine-154.0.34-<id>/xenon-cef-engine-154.0.34-<id>.tar.bz2",
+  "url": "https://github.com/Xero-05/xenon-browser/releases/download/cef-engine-158.0.7-<id>/xenon-cef-engine-158.0.7-<id>.tar.bz2",
   "bytes": 123456789,
   "sha256": "<archive SHA-256>",
   "libcefSha256": "<libcef.dll SHA-256>"
@@ -282,6 +290,8 @@ Both source recipes pin `extensionActionPatch` to `scripts/patches/cef-extension
 Run the recipe tests and isolated extension-action integration suite described in [TESTING](TESTING.md#native-chromium-extension-manager), retain the audited provenance manifest, and verify production browsing/media against the complete new build. Publishing a release engine still follows the archive procedure above.
 
 ## CEF security maintenance
+
+Run `node scripts/check-cef.mjs` to compare the engine pin with the newest stable Windows x64 minimal distribution in the [CEF build index](https://cef-builds.spotifycdn.com/index.html). The CEF maintenance workflow runs this check weekly or on request. An update, an inconsistent index or a network error gives a nonzero exit. Check the reported status before changing the lock. The check downloads only index metadata and never edits pins.
 
 CEF dependency updates remain manual maintainer work. Before each public release, inspect the current stable [CEF build index](https://cef-builds.spotifycdn.com/index.html) and [Chromium security releases](https://chromereleases.googleblog.com/search/label/Stable%20updates). Pick the complete matching Windows x64 CEF distribution, verify the publisher checksum, record a locally verified SHA-256, update the lockfile, and rebuild from a clean dependency directory. Review CEF API changes, bootstrap/sandbox requirements and Chromium licensing notices. Run native, SDK and live acceptance tests on the new runtime before distributing it. Once releases use a pinned [Xenon engine build](#xenon-engine-releases), rebuild and re-pin that archive for the same CEF version. Never update just `libcef.dll` inside an older ZIP.
 

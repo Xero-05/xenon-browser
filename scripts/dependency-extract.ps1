@@ -14,11 +14,14 @@ function Expand-XenonCefArchive {
   if (-not (Test-Path -LiteralPath $taskTar -PathType Leaf)) { throw 'Windows System32/tar.exe is required.' }
   if (-not (Test-Path -LiteralPath $taskSevenZip -PathType Leaf)) { throw 'Install 7-Zip in Program Files/7-Zip before running bootstrap.' }
   $taskArchive = (Get-Item -LiteralPath $Archive -ErrorAction Stop).FullName
+  $taskCodec = if ($taskArchive.EndsWith('.tar.bz2')) { 'bzip2' }
+               elseif ($taskArchive.EndsWith('.tar.xz')) { 'xz' }
+               else { throw 'Expected a .tar.bz2 or .tar.xz CEF archive.' }
   $taskDestination = [IO.Path]::GetFullPath($Destination)
   New-Item -ItemType Directory -Force -Path $taskDestination | Out-Null
   $taskStage = Join-Path $taskDestination ('.xenon-unpack-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $taskStage | Out-Null
-  # bzip2 has no embedded filename; 7-Zip removes the .bz2 suffix. Track this
+  # For both formats 7-Zip removes the compression suffix. Track this
   # exact path before starting so failed decompression cannot leave a huge tar.
   $taskTarArchive = Join-Path $taskStage ([IO.Path]::GetFileNameWithoutExtension($taskArchive))
   $taskDeadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -72,7 +75,7 @@ function Expand-XenonCefArchive {
   }
 
   try {
-    Invoke-XenonExtractionProcess -Executable $taskSevenZip -Arguments @('x','-y','-bsp0','-bd','-tbzip2',$taskArchive,('-o' + $taskStage)) -Stage 'CEF bzip2 decompression' -ProgressDirectory $taskStage
+    Invoke-XenonExtractionProcess -Executable $taskSevenZip -Arguments @('x','-y','-bsp0','-bd',("-t" + $taskCodec),$taskArchive,('-o' + $taskStage)) -Stage "CEF $taskCodec decompression" -ProgressDirectory $taskStage
     $taskTarFiles = @(Get-ChildItem -LiteralPath $taskStage -File)
     if ($taskTarFiles.Count -ne 1 -or $taskTarFiles[0].Extension -ne '.tar' -or $taskTarFiles[0].FullName -ne $taskTarArchive) { throw 'CEF decompression did not produce the expected tar archive.' }
     Invoke-XenonExtractionProcess -Executable $taskTar -Arguments @('--version') -Stage 'Windows tar version' -ProgressDirectory $taskDestination

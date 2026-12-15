@@ -38,8 +38,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $taskSdk 'um/Windows.h'))) {
 }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Pass an installed Python 3 executable.' }
 $taskVsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$taskVs = & $taskVsWhere -latest -products '*' -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $taskVs) { throw 'Visual Studio 2022 C++ Build Tools are required.' }
+$taskVs = & $taskVsWhere -latest -products '*' -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.ATL -property installationPath
+if (-not $taskVs) { throw 'Visual Studio 2022 C++ Build Tools with the ATL component are required.' }
 $taskVcVersion = (Get-Content -LiteralPath (Join-Path $taskVs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
 $taskAtlRoot = Join-Path $taskVs "VC/Tools/MSVC/$taskVcVersion/atlmfc"
 foreach ($taskAtlFile in @('include/atldef.h','lib/x64/atls.lib')) {

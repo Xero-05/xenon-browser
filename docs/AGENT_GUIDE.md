@@ -24,7 +24,7 @@ Inspect/observe before input. Read coverage, truncation and limitations. Use the
 current generation, observationId and target ref; coordinates require matching
 permitted screenshot evidence. Use xenon_inspect to combine nodes, image and
 control status. Re-observe after navigation, handoff, human activity or changes.
-Batch up to 16 known visible fill/select/check/click actions, then check every
+Batch up to 16 supported fill/select/check/click/hover/key/scroll steps, then check every
 step and verify the website outcome. Fresh inspection after a batch can fail.
 
 If the controls list is missing the target, unnamed or unusable, inspect the
@@ -35,8 +35,9 @@ scroll, then inspect again and verify the result. Never guess coordinates or
 keep querying the same incomplete list. Upload and login keep dedicated tools;
 visual input does not bypass human-only steps, protection or approval denials.
 
-Human input pauses this tab while preserving ownership. Wait for current status
-to show humanPaused=false, then obtain fresh evidence. Never replay canceled
+Human input pauses this tab while preserving ownership. Use xenon_wait_ready
+with waitForHelpResolution=true when waiting for help. Check for ready and
+current ownership, then obtain fresh evidence. Never replay canceled
 work or bypass ownership, native prompts, permissions or authentication protection.
 Use only granted opaque account/file handles; never extract passwords, tokens,
 cookies or profile data. Let the human handle MFA. An upload discloses its file.
@@ -110,7 +111,7 @@ Control changes use `xenon_control` with `action: "acquire"`, `"release"` or `"h
 
 Handoff cancels queued old-owner mutations and waits for already-started finite input across related popup tabs to settle. If `handoffPending` is true, inspect status until it commits. The recipient then reads the new generation and observes afresh. Handoff does not grant a saved account or add a workspace grant.
 
-Physical page input preserves the owner and generation but invalidates earlier evidence. The pause normally lasts about two seconds after the latest activity; held input, IME composition and human-triggered dialogs extend it. Do not use an estimated two-second sleep as the sole recovery check. Read `xenon_control_status`, or `xenon_activity` for the paired client's connected workers' owned tabs. Hosts may subscribe to `xenon://control/activity`; read the resource after an update notification. `humanActivity` notices can also appear in normal tool replies. These are trusted control metadata without typed values or page text, but notification delivery does not force a model to stop mid-turn.
+Physical page input preserves the owner and generation but invalidates earlier evidence. The pause normally lasts about two seconds after the latest activity; held input, IME composition and human-triggered dialogs extend it. Do not use an estimated two-second sleep as the sole recovery check. Call `xenon_wait_ready` with the worker, workspace and tab IDs. Set `waitForHelpResolution: true` for an open help request. A `timeout` means the wait ended without readiness. A `ready` result only describes the pause and requested help condition. Check ownership and take a fresh observation before acting. For a snapshot, read `xenon_control_status`, or `xenon_activity` for the paired client's connected workers' owned tabs. Hosts may subscribe to `xenon://control/activity`; read the resource after an update notification. `humanActivity` notices can also appear in normal tool replies. These are trusted control metadata without typed values or page text, but notification delivery does not force a model to stop mid-turn.
 
 When `humanPaused` becomes false, obtain a fresh observation before continuing. A native **Take ownership** action instead gives the human control until explicitly released; do not try to acquire against it. Authentication protection is independent of the temporary pause and may remain after it ends.
 

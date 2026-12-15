@@ -11,7 +11,7 @@ try {
   foreach ($entry in $taskArchive.Entries) {
     if (-not $entry.FullName.StartsWith($taskPrefix) -or $entry.FullName -match '(^|/)\.\.(/|$)|\\|:') { throw 'Unexpected archive path.' }
     if ($taskEntries.ContainsKey($entry.FullName)) { throw 'Duplicate archive entry.' }
-    if ($entry.FullName -match 'XenonAuthTest|vault_fixture_seed|auth-key|broker-state|vault\.sqlite|client-config|\.pdb$|\.lib$') { throw 'A development or private file entered the runtime package.' }
+    if ($entry.FullName -match 'XenonAuthTest|vault_fixture_seed|auth-key|broker-state|broker-operations|vault\.sqlite|client-config|\.pdb$|\.lib$') { throw 'A development or private file entered the runtime package.' }
     $taskEntries[$entry.FullName] = $entry
   }
   $taskManifestEntry = $taskEntries[$taskPrefix + 'release-manifest.json']

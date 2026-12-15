@@ -8,7 +8,7 @@ Paths below are relative to `native/` unless prefixed with `../`. Headers are in
 
 | Area | Start here |
 | --- | --- |
-| Authorization, ownership, queues, worker lifecycle and operation journal | `src/broker.cpp`, `include/xenon/broker.hpp`, `include/xenon/contracts.hpp`, `include/xenon/permissions.hpp` |
+| Authorization, ownership, queues, worker lifecycle and operation journal | `src/broker.cpp`, `src/operation_journal.cpp`, `include/xenon/broker.hpp`, `include/xenon/contracts.hpp`, `include/xenon/permissions.hpp` |
 | CEF integration, observations, guarded input and protected login | `src/cef_engine.cpp`, `include/xenon/cef_engine.hpp`, `include/xenon/pointer_motion.hpp`, `include/xenon/pointer_target.hpp`, `include/xenon/pointer_overlay.hpp` |
 | Windows startup, shell, input routing and controls | `src/main_win.cpp`, `src/cef_shell.cpp`, `src/native_ui.cpp`, `include/xenon/browser_shell.hpp`, `include/xenon/ui_theme.hpp`, `include/xenon/native_input_policy.hpp` |
 | Bookmarks/history, folders, import and non-destructive legacy migration | `src/browser_data.cpp`, `include/xenon/browser_data.hpp`, `include/xenon/browser_import.hpp` |

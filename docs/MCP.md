@@ -16,6 +16,8 @@ Open **Xenon Controls** from the toolbar or page context menu. In **Clients**, s
 
 For a source checkout after building, replace `runtime\node.exe` with `third_party\node\node.exe`. An installed compatible Node 24 runtime also works.
 
+Xenon 0.1.15 supports `pair --format json|toml` and `check --config <path> [--format json|toml]`. The latter authenticates with the configured pipe, reads worker and workspace lists, and reports only aggregate counts and setup tips. Both commands print optional host snippets to stderr. See [host configuration](GETTING_STARTED.md#4-configure-the-host).
+
 Configure the host to launch an MCP stdio server with absolute paths. The following is a common configuration shape; the location of this setting depends on the host:
 
 ```json
@@ -184,6 +186,8 @@ await worker.retire();
 ```
 
 A bound tab can also ask the person for help with `tab.attention('request', ownershipGeneration, reason)` and withdraw it with `tab.attention('clear', ownershipGeneration)`; see [Ask the person for help](#ask-the-person-for-help).
+
+The next adapter build supports `await tab.waitReady({ waitForHelpResolution: true, timeoutMs: 10000 })`. Check `structuredContent.status` for `ready` or `timeout`. A ready result does not transfer control or authorize replay. Verify the current owner and get fresh evidence before acting. For a known file, use `await tab.files({ folderId, relativePath })` without a query or cursor.
 
 `inspectAfter` performs a separate fresh, permission-checked `xenon_inspect` after the batch. Its error is returned alongside the unchanged batch outcome. Connection errors retain the generated `operationId` on the exception; inspect that operation before any further mutation. A helper is a routing convenience, not an authorization boundary.
 

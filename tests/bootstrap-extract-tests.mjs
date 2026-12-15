@@ -11,7 +11,8 @@ import { promisify } from 'node:util';
 const root = resolve(import.meta.dirname, '..');
 const run = promisify(execFile);
 
-test('CEF extraction handles a large bzip2 body and ignores a shadowed PATH tar', {
+for (const [codec, suffix] of [['bzip2', 'bz2'], ['xz', 'xz']])
+test(`CEF extraction handles a large ${codec} body and ignores a shadowed PATH tar`, {
   skip: process.platform !== 'win32', timeout: 25_000,
 }, async () => {
   const systemRoot = process.env.SystemRoot || process.env.WINDIR;
@@ -27,7 +28,7 @@ test('CEF extraction handles a large bzip2 body and ignores a shadowed PATH tar'
   const source = resolve(directory, 'source');
   const archiveRoot = resolve(source, 'cef_fixture_wrapper');
   const shadow = resolve(directory, 'shadow tar');
-  const archive = resolve(directory, 'synthetic cef archive.tar.bz2');
+  const archive = resolve(directory, 'synthetic cef archive.tar.' + suffix);
   const plainTar = resolve(directory, 'synthetic cef archive.tar');
   const destination = resolve(directory, 'extracted files');
   await mkdir(resolve(archiveRoot, 'include'), { recursive: true });
@@ -40,7 +41,7 @@ test('CEF extraction handles a large bzip2 body and ignores a shadowed PATH tar'
   await writeFile(resolve(archiveRoot, 'include', 'fixture.h'), header);
   await writeFile(resolve(archiveRoot, 'Resources', 'locales', 'fixture.bin'), resource);
   await run(systemTar, ['-cf', plainTar, '-C', source, 'cef_fixture_wrapper'], { windowsHide: true, timeout: 10_000 });
-  await run(sevenZip, ['a', '-tbzip2', '-y', archive, plainTar], { windowsHide: true, timeout: 10_000 });
+  await run(sevenZip, ['a', '-t' + codec, '-y', archive, plainTar], { windowsHide: true, timeout: 10_000 });
   // This is a real Windows executable, but it cannot extract an archive. If
   // the helper regresses to PATH discovery, extraction must fail this test.
   const shadowTar = resolve(shadow, 'tar.exe');

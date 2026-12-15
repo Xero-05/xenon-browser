@@ -169,7 +169,7 @@ class App final : public CefApp,public CefBrowserProcessHandler {
       // single-instance ownership, and before Xenon opens workspace contexts.
       cleanup_removed_profiles(root_,removed);
       engine_->set_extension_ids(extensions_->active_ids());
-      native_=std::make_unique<NativeUi>(*broker_,*engine_,*vault_,*files_,*extensions_);
+      native_=std::make_unique<NativeUi>(*broker_,*engine_,*vault_,*files_,*extensions_,pipe_name_);
       shell_=std::make_unique<BrowserShell>(*broker_,*engine_,*native_,*extensions_,root_);
       engine_->set_open_link_callback([this](const std::string& tab,const std::string& url,bool window){if(shell_)shell_->open_link(tab,url,window);});
       engine_->set_host_callbacks([this](const std::string& workspace,const std::string& tab,bool human,const std::string& opener){return shell_->create_host(workspace,tab,human,opener);},
@@ -476,6 +476,29 @@ class App final : public CefApp,public CefBrowserProcessHandler {
 #endif
   IMPLEMENT_REFCOUNTING(App);
 };
+// Chromium treats a rejected window station as a fatal check during
+// CefInitialize. Test the minimum access it needs in this process first.
+// Never switch stations, keep a handle, or fall back to unsandboxed startup.
+DWORD sandbox_startup_error(){
+  const auto station=CreateWindowStationW(nullptr,0,WINSTA_READATTRIBUTES|WINSTA_CREATEDESKTOP,nullptr);
+  if(!station)return GetLastError();
+  CloseWindowStation(station);
+  return ERROR_SUCCESS;
+}
+int report_sandbox_error(DWORD error){
+  const auto message=ui::tr(L"Windows could not create the isolated desktop required by Xenon. Try the default installation folder in a local Windows desktop session. If this continues, contact your administrator.");
+  const auto handle=GetStdHandle(STD_ERROR_HANDLE);
+  const auto type=handle&&handle!=INVALID_HANDLE_VALUE?GetFileType(handle):FILE_TYPE_UNKNOWN;
+  if(type==FILE_TYPE_PIPE||type==FILE_TYPE_DISK){
+    const auto diagnostic="XENON_SANDBOX_UNAVAILABLE ("+std::to_string(error)+") "+ui::utf8(message)+"\r\n";
+    DWORD written{};
+    WriteFile(handle,diagnostic.data(),static_cast<DWORD>(diagnostic.size()),&written,nullptr);
+  }else{
+    const auto text=std::wstring(message)+L"\n\n"+ui::tr(L"Windows error ")+std::to_wstring(error);
+    MessageBoxW(nullptr,text.c_str(),ui::tr(L"Xenon Browser"),MB_OK|MB_ICONERROR);
+  }
+  return ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION;
+}
 int run(HINSTANCE instance,void* sandbox_info){
   if(!sandbox_info){MessageBoxW(nullptr,ui::tr(L"Xenon requires the matching sandbox bootstrap executable."),ui::tr(L"Xenon Browser"),MB_OK|MB_ICONERROR);return 1;}
   CefMainArgs args(instance);int child=CefExecuteProcess(args,nullptr,sandbox_info);if(child>=0)return child;
@@ -547,6 +570,10 @@ int run(HINSTANCE instance,void* sandbox_info){
     // waits for it to finish, then hands them over.
     if(!launch.empty()&&startup_gate.wait(60000)){startup_gate.release();for(int attempt=0;attempt<100;++attempt){if(hand_off(root,launch))return 0;Sleep(100);}}
     return 0;
+  }
+  if(const auto error=sandbox_startup_error();error!=ERROR_SUCCESS){
+    ui::load_theme(root);
+    return report_sandbox_error(error);
   }
   const bool first_run=ui::needs_introduction(root);
   std::filesystem::create_directories(root);local_security::restrict_path(root);

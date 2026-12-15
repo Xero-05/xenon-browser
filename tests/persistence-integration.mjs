@@ -162,9 +162,22 @@ async function launch() {
 async function stopSpawnedBrowser() {
   const target = browser; browser = undefined;
   // Never kill by executable name or touch a pre-existing browser process.
-  if (target?.pid && target.exitCode === null && target.signalCode === null)
-    await runFile('taskkill.exe', ['/PID', String(target.pid), '/T', '/F'], { windowsHide: true });
+  let cleanupError;
+  if (target?.pid && target.exitCode === null && target.signalCode === null) {
+    try { await runFile('taskkill.exe', ['/PID', String(target.pid), '/T', '/F'], { windowsHide: true }); }
+    catch (error) { cleanupError = error; }
+  }
   if (target?.pid) await until(() => target.exitCode !== null || target.signalCode !== null, 10_000, 'Spawned browser process exit');
+  if (cleanupError) {
+    // A renderer can exit while taskkill enumerates the tree. Independently
+    // verify the disposable profile has no remaining process before reuse.
+    const inspect = "$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name='Xenon.exe'\" | " +
+      "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:XENON_FIXTURE_PATH) }).Count";
+    const { stdout } = await runFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', inspect],
+      { env: { ...process.env, XENON_FIXTURE_PATH: profile }, windowsHide: true, timeout: 15000 });
+    if (stdout.trim() !== '0') throw cleanupError;
+    console.warn('taskkill exited with code ' + cleanupError.code + '. Verified the fixture process tree exited.');
+  }
   await until(async () => !(await alivePipe()), 15_000, 'Previous browser pipe shutdown');
 }
 async function closeAgentTabsAndWaitForNativeExit(client, workers) {

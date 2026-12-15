@@ -1,6 +1,7 @@
 param()
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'fixtures/installer-zone.ps1')
 $taskPin = (Get-Content -LiteralPath (Join-Path $taskRoot 'installer/dependencies.lock.json') -Raw | ConvertFrom-Json).innoSetup
 $taskCompiler = Join-Path $taskRoot ".cache/inno-setup/$($taskPin.version)/ISCC.exe"
 if (-not (Test-Path -LiteralPath $taskCompiler)) { throw 'Run scripts/bootstrap-installer.ps1 before these isolated installer tests.' }
@@ -28,6 +29,7 @@ function Assert-Fixture([bool]$Condition,[string]$Name) {
 function Invoke-Fixture([string]$Executable,[string]$Label,[string[]]$Extra=@()) {
   $taskLog = Join-Path $taskStage ($Label + '.log')
   $taskArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + $taskLog + '"')) + $Extra
+  Assert-InstallerFixtureLocation $Executable
   $taskProcess = Start-Process -FilePath $Executable -ArgumentList $taskArgs -WindowStyle Hidden -PassThru
   if (-not $taskProcess.WaitForExit(30000)) { $taskProcess.Kill(); throw "Fixture $Label exceeded 30 seconds." }
   # Inno's uninstall launcher may exit before its cleanup child. Wait for our

@@ -22,8 +22,8 @@ if (-not $CoreOnly) {
   }
 }
 $taskVsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$taskVs = & $taskVsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $taskVs) { throw 'Visual Studio 2022 C++ Build Tools are required.' }
+$taskVs = & $taskVsWhere -latest -products '*' -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath
+if (-not $taskVs) { throw 'Visual Studio 2022 with C++ Build Tools and the Visual Studio CMake component is required.' }
 $taskCmake = Join-Path $taskVs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
 $taskCtest = Join-Path (Split-Path $taskCmake) 'ctest.exe'
 if (-not (Test-Path -LiteralPath $taskCmake)) { throw 'Install the Visual Studio CMake component.' }

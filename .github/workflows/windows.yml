@@ -16,7 +16,7 @@ jobs:
       - name: Test dependency download and extraction recovery
         shell: pwsh
         timeout-minutes: 3
-        run: node --test tests/bootstrap-download-tests.mjs tests/bootstrap-extract-tests.mjs
+        run: node --test tests/bootstrap-download-tests.mjs tests/bootstrap-extract-tests.mjs tests/cef-freshness-tests.mjs
       - name: Test CEF source build audits
         shell: pwsh
         run: |
@@ -29,6 +29,8 @@ jobs:
       - name: Test release engine provenance and archive
         shell: pwsh
         run: ./tests/cef-engine-release-tests.ps1
+      - name: Test live suite package checks with synthetic artifacts
+        run: node --test tests/live-suites-tests.mjs
       - name: Restore pinned dependency downloads
         id: native-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
@@ -40,6 +42,7 @@ jobs:
           # No extracted directories, partial transfers or prefix-key fallback.
           path: |
             third_party/downloads/*.tar.bz2
+            third_party/downloads/*.tar.xz
             third_party/downloads/*.zip
             third_party/downloads/*.hpp
           key: native-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('dependencies.lock.json') }}
@@ -56,6 +59,7 @@ jobs:
           # Bootstrap verifies the pinned hashes even when downloads are cached.
           path: |
             third_party/downloads/*.tar.bz2
+            third_party/downloads/*.tar.xz
             third_party/downloads/*.zip
             third_party/downloads/*.hpp
           key: native-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('dependencies.lock.json') }}
@@ -80,6 +84,8 @@ jobs:
       - name: Build and run native and SDK tests
         shell: pwsh
         run: ./scripts/build.ps1 -Test -RequireReleaseEngine
+      - name: Test benchmark pipe backpressure
+        run: node --test tests/benchmark-transport-tests.mjs
       - name: Test minimized viewports and background dropdown input
         shell: pwsh
         timeout-minutes: 3
@@ -136,27 +142,9 @@ jobs:
         shell: pwsh
         timeout-minutes: 20
         run: |
-          # The suites launch build/app/Release, so require the DLLs that were packaged.
           $version = (Get-Content ./VERSION -Raw).Trim()
-          $manifestPath = Join-Path $env:RUNNER_TEMP "xenon-release/Xenon-$version-windows-x64-unsigned/release-manifest.json"
-          $files = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).files
-          foreach ($dll in 'Xenon.dll', 'libcef.dll') {
-            $packaged = ($files | Where-Object path -eq $dll).sha256
-            $built = (Get-FileHash -LiteralPath "./build/app/Release/$dll" -Algorithm SHA256).Hash.ToLowerInvariant()
-            if (-not $packaged -or $built -ne $packaged) { throw "build/app/Release/$dll is not the packaged DLL." }
-          }
-          # Serial, never concurrent; each suite uses its own generated profile and private pipe.
-          $failed = @()
-          foreach ($suite in 'integration', 'batch-integration', 'visibility-integration', 'worker-lifecycle-integration',
-                             'upload-entry-integration', 'scroll-container-integration', 'textarea-fallback-integration', 'persistence-integration', 'theme-integration', 'passkey-integration') {
-            Write-Host "::group::$suite"
-            node "tests/$suite.mjs"
-            if ($LASTEXITCODE -ne 0) { $failed += $suite }
-            Write-Host '::endgroup::'
-          }
-          node tests/upload-entry-integration.mjs --oracle-observation
-          if ($LASTEXITCODE -ne 0) { $failed += 'rendered-upload-observation' }
-          if ($failed) { throw "Live browser suites failed: $($failed -join ', ')" }
+          $package = Join-Path $env:RUNNER_TEMP "xenon-release/Xenon-$version-windows-x64-unsigned"
+          ./tests/live-suites.ps1 -PackageDirectory $package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.package-smoke.outcome != 'skipped'
         with:

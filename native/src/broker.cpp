@@ -2,6 +2,7 @@
 #include "xenon/developer_trace.hpp"
 #include "xenon/file_chooser.hpp"
 #include "xenon/local_security.hpp"
+#include "xenon/operation_journal.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -244,9 +245,8 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
     std::chrono::steady_clock::time_point deadline;
     Reply reply;
   };
-  struct Operation {
-    std::string public_id, client, session, tab, workspace, method, signature, state{"queued"};
-    bool dispatched{};
+  struct Operation : journal::Record {
+    std::string method, signature;
     Json result;
     std::vector<Reply> waiters;
     std::chrono::steady_clock::time_point queued_at{std::chrono::steady_clock::now()};
@@ -273,14 +273,21 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
   std::map<std::string, Tab> tabs;
   std::map<std::string, Operation> operations;
   std::vector<AccountGrant> account_grants;
-  std::deque<std::string> operation_order;
+  // Map iterators survive insertion. Eviction removes the iterator first.
+  std::deque<decltype(operations)::iterator> operation_order;
+  bool completion_save_queued{};
+  std::deque<Json> recent_activity;
+  uint64_t activity_sequence{};
   std::mutex io_mutex;
   std::condition_variable io_condition;
   std::deque<std::function<void()>> io_jobs;
   bool io_stopped{};
   std::thread io_thread;
-  std::mutex persistence_mutex;
-  uint64_t snapshot_revision{}, written_revision{};
+  journal::Store recovery;
+  journal::Changes changed;
+  std::string journal_id;
+  int64_t next_sequence{};
+  uint64_t snapshot_revision{};
   uint64_t inactive_order{};
   // Distinguishes each new help request, so native UI notifies once per request.
   uint64_t attention_sequence{};
@@ -382,18 +389,27 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
     }
     if (callback) callback();
   }
-  static constexpr size_t disconnected_cache = 256, max_retained_workers = 1024, max_tabs = 64, max_queue = 16, max_worker_pending = 32, max_journal = 4096, max_ready_waiters = 64;
+  static constexpr size_t disconnected_cache = 256, max_retained_workers = 1024, max_tabs = 64, max_queue = 16, max_worker_pending = 32, max_journal = journal::capacity, max_ready_waiters = 64;
 
   Impl(BrowserEngine& target, std::filesystem::path directory, Limits configured) : engine(target), root(std::move(directory)), limits(configured) {
     if(limits.max_connected_workers<1 || limits.max_connected_workers>256)throw std::invalid_argument("Concurrent worker limit must be from 1 through 256");
     std::filesystem::create_directories(root);
     local_security::restrict_path(root);
     const auto path = root / "broker-state.json";
-    if (std::filesystem::exists(path)) {
+    bool migrate = true;
+    bool prune = false;
+    const bool existing = std::filesystem::exists(path);
+    if (existing) {
       local_security::restrict_path(path);
       std::ifstream file(path); Json saved; file >> saved;
       const auto state_version=saved.value("version",0);
-      if (state_version != 1 && state_version != 2) throw std::runtime_error("Unsupported broker state version");
+      if (state_version < 1 || state_version > 3) throw std::runtime_error("Unsupported broker state version");
+      migrate = state_version < 3;
+      if (!migrate) {
+        journal_id = field(saved, "journalId");
+        recovery.open(root, false);
+        saved["operations"] = recovery.read(journal_id);
+      }
       for (auto& entry : saved.value("clients", Json::array())) {
         auto id = field(entry, "id"), hash = field(entry, "tokenHash");
         if (!id.empty() && hash.size() == 64) {
@@ -421,8 +437,10 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
       }
       for (auto& entry : saved.value("operations", Json::array())) {
         auto id = field(entry, "operationId"), client = field(entry, "clientId"), session = field(entry, "agentSessionId");
-        if (id.empty() || !clients.contains(client) || operations.size() >= max_journal) continue;
+        if (id.empty() || !clients.contains(client) || operations.size() >= max_journal) { prune = true; continue; }
         Operation operation; operation.public_id = id; operation.client = client; operation.session = session;
+        operation.sequence = migrate ? ++next_sequence : entry.at("sequence").get<int64_t>();
+        next_sequence = operation.sequence;
         operation.tab = field(entry, "tabId"); operation.workspace = field(entry, "workspaceId");
         operation.state = field(entry, "state"); operation.dispatched = entry.value("dispatched", true);
         const bool terminal = operation.state == "completed" || operation.state == "failed" || operation.state == "cancelled";
@@ -430,8 +448,19 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
         operation.result = failure(terminal ? "RESULT_NOT_RETAINED" : "OUTCOME_UNKNOWN", terminal ? "Operation metadata survived restart; page results are not retained and the operation will not be replayed" : "Browser restarted after accepting this operation; inspect the page before deciding what to do");
         operation.result["operationId"] = id; operation.result["dispatchStatus"] = operation.dispatched ? "dispatched" : "not_dispatched";
         auto key = operation_key(client, session, id);
-        if (operations.emplace(key, std::move(operation)).second) operation_order.push_back(std::move(key));
+        if (auto [it, inserted] = operations.emplace(key, std::move(operation)); inserted) operation_order.push_back(it);
+        else prune = true;
       }
+    }
+    if (migrate || prune) {
+      if (migrate) {
+        recovery.open(root, true);
+        journal_id = local_security::random_hex(16);
+      }
+      journal::Changes imported;
+      for (auto it : operation_order) imported.emplace(it->second.sequence, it->second);
+      recovery.commit(imported, 1, journal_id);
+      if (migrate && existing) persist_locked();
     }
     io_thread = std::thread([this] {
       while (true) {
@@ -471,15 +500,39 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
   bool post_io(std::function<void()> job) {
     { std::lock_guard lock(io_mutex); if (io_stopped) return false; io_jobs.push_back(std::move(job)); } io_condition.notify_one(); return true;
   }
+  void mark_changed(const Operation& op) {
+    changed.insert_or_assign(op.sequence, static_cast<const journal::Record&>(op));
+  }
+  // Only the serial I/O worker flushes changes. Newer completion states and
+  // evictions can arrive during COMMIT and must never be cleared by an older save.
+  void flush_journal() {
+    journal::Changes batch;
+    int64_t oldest{};
+    {
+      std::lock_guard lock(mutex);
+      if (changed.empty()) return;
+      oldest = operation_order.front()->second.sequence;
+      batch = changed;
+    }
+    recovery.commit(batch, oldest);
+    std::lock_guard lock(mutex);
+    for (const auto& [seq, saved] : batch) {
+      auto it = changed.find(seq);
+      if (it != changed.end() && it->second.state == saved.state && it->second.dispatched == saved.dispatched)
+        changed.erase(it);
+    }
+  }
   void persist_async() {
+    // Called with mutex held. One queued job covers all intervening completions.
+    if (completion_save_queued) return;
     std::weak_ptr<Impl> weak = shared_from_this();
-    post_io([weak] { if (auto self = weak.lock()) {
-      Json snapshot; { std::lock_guard lock(self->mutex); snapshot = self->snapshot_locked(); }
-      try { self->persist_value(snapshot); } catch (...) {}
+    completion_save_queued = post_io([weak] { if (auto self = weak.lock()) {
+      { std::lock_guard lock(self->mutex); self->completion_save_queued = false; }
+      self->flush_journal();
     } });
   }
-  Json snapshot_locked() {
-    Json saved{{"version", 2}, {"clients", Json::array()}, {"workspaces", Json::array()}, {"accountGrants", Json::array()}, {"operations", Json::array()}};
+  void persist_locked() {
+    Json saved{{"version", 3}, {"journalId", journal_id}, {"clients", Json::array()}, {"workspaces", Json::array()}, {"accountGrants", Json::array()}};
     saved["revision"] = ++snapshot_revision;
     saved["removedWorkspaces"] = removed_workspaces;
     for (auto& [id, value] : clients) saved["clients"].push_back({{"id", id}, {"name", value.name}, {"tokenHash", value.token_hash},{"policy",value.policy.json()}});
@@ -488,18 +541,6 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
       saved["workspaces"].push_back({{"id", id}, {"clients", value.clients},{"displayName",value.display_name},{"createdByClientId",value.creator},{"access",access},{"agentsCanCloseTabs",value.agents_close_tabs}});
     }
     for (auto& grant : account_grants) if (grant.workspace.empty()||(workspaces.contains(grant.workspace) && !removed_workspaces.contains(grant.workspace) && !workspaces.at(grant.workspace).private_mode)) saved["accountGrants"].push_back({{"clientId", grant.client}, {"workspaceId", grant.workspace}, {"accountId", grant.account}, {"origin", grant.origin}});
-    // Deliberately persist no arguments, signatures, observations or page output.
-    // A durable pending_dispatch marker means a crash cannot trigger a replay.
-    for (auto& [key, value] : operations) {
-      Json record{{"operationId", value.public_id}, {"clientId", value.client}, {"tabId", value.tab}, {"workspaceId", value.workspace}, {"state", value.state}, {"dispatched", value.dispatched}};
-      if (!value.session.empty()) record["agentSessionId"] = value.session;
-      saved["operations"].push_back(std::move(record));
-    }
-    return saved;
-  }
-  void persist_value(const Json& saved) {
-    std::lock_guard io_lock(persistence_mutex);
-    auto revision = saved.at("revision").get<uint64_t>(); if (revision < written_revision) return;
     auto temporary = root / "broker-state.tmp", destination = root / "broker-state.json";
     { std::ofstream file(temporary, std::ios::binary | std::ios::trunc); file << saved.dump(2); file.flush(); if (!file) throw std::runtime_error("Cannot persist client grants"); }
     local_security::restrict_path(temporary);
@@ -512,9 +553,7 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
 #else
     std::filesystem::rename(temporary, destination);
 #endif
-    written_revision = revision;
   }
-  void persist_locked() { persist_value(snapshot_locked()); }
   bool granted(const std::string& client, const std::string& workspace) const {
     auto it = workspaces.find(workspace); return it != workspaces.end() && !removed_workspaces.contains(workspace) && it->second.clients.contains(client);
   }
@@ -833,6 +872,13 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
                        {"executionMs", operation.started_at ? elapsed_ms(*operation.started_at, finished_at) : 0.0},
                        {"totalMs", elapsed_ms(operation.queued_at, finished_at)}};
     operation.result = value;
+    mark_changed(operation);
+    // Native UI summary only. Never retain arguments, IDs supplied by the
+    // caller, page data, error text or returned values in this list.
+    recent_activity.push_front({{"sequence", std::to_string(++activity_sequence)},
+      {"agentSessionId", operation.session}, {"tabId", operation.tab}, {"workspaceId", operation.workspace},
+      {"method", operation.method}, {"state", operation.state}, {"dispatched", operation.dispatched}});
+    if (recent_activity.size() > 20) recent_activity.pop_back();
     for (auto& waiter : operation.waiters) output.emplace_back(std::move(waiter), value);
     operation.waiters.clear();
     persist_async();
@@ -914,7 +960,7 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
         tab.active_post_observe_result = Json{};
         tab.active_post_observe_policy_epoch = 0;
         ++worker->second.callbacks;
-        auto& operation = operations.at(command.operation); operation.state = "pending_dispatch";
+        auto& operation = operations.at(command.operation); operation.state = "pending_dispatch"; mark_changed(operation);
         execute = true; break;
       }
     }
@@ -1166,7 +1212,7 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
     // Write-ahead metadata is flushed on the dedicated I/O worker before the
     // first engine call. No CEF callback performs filesystem I/O.
     const bool posted=post_io([self, tab_id, command, done] {
-      std::vector<Delivery> cancelled; bool dispatch{}, persisted{}; Json snapshot;
+      std::vector<Delivery> cancelled; bool dispatch{}, persisted{}, save_intent{};
       {
         std::lock_guard lock(self->mutex);
         auto it = self->tabs.find(tab_id); auto operation = self->operations.find(command.operation);
@@ -1179,11 +1225,12 @@ struct Broker::Impl : std::enable_shared_from_this<Broker::Impl> {
           if (tab.dialog_active == command.operation) tab.dialog_active.clear();
           self->finish_locked(command.operation, failure(human_changed ? "HUMAN_ACTIVITY" : "OWNERSHIP_CHANGED", "Command was cancelled before dispatch; observe again before continuing"), cancelled, "cancelled"); self->transfer_if_ready_locked(tab);
         } else {
-          snapshot = self->snapshot_locked();
+          // A concurrent dispatch may already have committed this reservation.
+          save_intent = true;
         }
       }
-      if (!snapshot.is_null()) {
-        try { self->persist_value(snapshot); persisted = true; } catch (...) {}
+      if (save_intent) {
+        try { self->flush_journal(); persisted = true; } catch (...) {}
         std::lock_guard lock(self->mutex);
         auto tab = self->tabs.find(tab_id); auto operation = self->operations.find(command.operation);
         auto worker = self->workers.find(command.session);
@@ -1682,18 +1729,19 @@ void Broker::dispatch(const std::string& connection, const Json& request, Reply 
   for (auto& [id, candidate] : self->tabs) { if (candidate.owner == session_id) { if (!candidate.active.empty()) ++worker_pending; if (!candidate.dialog_active.empty()) ++worker_pending; } for (auto& item : candidate.queue) if (item.session == session_id) ++worker_pending; }
   if (worker_pending >= Impl::max_worker_pending) { respond(failure("CAPACITY_EXCEEDED", "This worker's outstanding command budget is full; allow other workers to make progress")); return; }
   while (self->operations.size() >= Impl::max_journal && !self->operation_order.empty()) {
-    auto candidate = self->operation_order.front(); auto op = self->operations.find(candidate);
-    if (op != self->operations.end() && op->second.result.is_null()) break;
+    auto candidate = self->operation_order.front();
+    if (candidate->second.result.is_null()) break;
+    self->changed.erase(candidate->second.sequence);
     self->operation_order.pop_front(); self->operations.erase(candidate);
   }
   if (self->operations.size() >= Impl::max_journal) { respond(failure("CAPACITY_EXCEEDED", "Operation journal is full")); return; }
-  Impl::Operation operation; operation.public_id = operation_id; operation.client = client; operation.session = session_id; operation.tab = tab_id; operation.workspace = workspace_id; operation.method = method; operation.signature = signature; operation.waiters.push_back(std::move(reply));
-  self->operations.emplace(op_key, std::move(operation)); self->operation_order.push_back(op_key);
+  Impl::Operation operation; operation.sequence = ++self->next_sequence; operation.public_id = operation_id; operation.client = client; operation.session = session_id; operation.tab = tab_id; operation.workspace = workspace_id; operation.method = method; operation.signature = signature; operation.waiters.push_back(std::move(reply));
+  self->operation_order.push_back(self->operations.emplace(op_key, std::move(operation)).first);
   if (method == "page.dialog") {
     // A JavaScript dialog can hold the reply to the input which opened it.
     // Only the current unfrozen owner may use this single bounded side lane;
     // it is still journaled and included in the control-group input barrier.
-    tab.dialog_active = op_key; self->operations.at(op_key).state = "pending_dispatch";
+    tab.dialog_active = op_key; self->operations.at(op_key).state = "pending_dispatch"; self->mark_changed(self->operations.at(op_key));
     ++worker->second.callbacks;
     Impl::Command command{op_key, session_id, method, tab.generation, attachment, tab.human_epoch, params};
     lock.unlock(); self->dispatch_command(tab_id, std::move(command)); return;
@@ -1731,13 +1779,47 @@ Json Broker::state() const {
   for (auto& grant : self->account_grants) result["accountGrants"].push_back({{"clientId", grant.client}, {"workspaceId", grant.workspace}, {"accountId", grant.account}, {"origin", grant.origin}});
   return result;
 }
+Json Broker::recent_activity() const {
+  std::lock_guard lock(impl_->mutex);
+  Json rows = Json::array();
+  for (const auto& row : impl_->recent_activity)
+    if (impl_->workspaces.contains(field(row,"workspaceId")) && !impl_->removed_workspaces.contains(field(row,"workspaceId")))
+      rows.push_back(row);
+  return rows;
+}
 bool Broker::approve_pairing(const std::string& id) {
+  std::string unused;
+  return approve_impl(id, {}, false, unused);
+}
+std::string Broker::approve_setup(const std::string& id, const std::string& name, bool interaction) {
+  std::string workspace;
+  if (name.empty() || !approve_impl(id, name, interaction, workspace)) return {};
+  return workspace;
+}
+bool Broker::approve_impl(const std::string& id, const std::string& expected_name, bool interaction, std::string& workspace) {
   Impl::UiChange notification{impl_.get()};
   auto self = impl_; Reply reply; Json result;
   { std::lock_guard lock(self->mutex); auto pair = self->pairings.find(id); if (pair == self->pairings.end()) return false;
     auto client = identifier("client_"), token = local_security::random_hex(32);
-    self->clients.emplace(client, Impl::Client{pair->second.name, local_security::sha256(token)});
-    try { self->persist_locked(); } catch (...) { self->clients.erase(client); return false; }
+    ClientPolicy policy;
+    if (!expected_name.empty()) {
+      if (self->stopping || pair->second.name != expected_name) return false;
+      for (const auto& [other_id, other] : self->pairings)
+        if (other_id != id && other.name == expected_name) return false;
+      policy.capabilities.interaction = interaction;
+      workspace = identifier("ws_");
+      Impl::Workspace isolated{{client}, false};
+      isolated.display_name = expected_name;
+      isolated.agents_close_tabs = false;
+      isolated.access[client].capabilities.interaction = interaction;
+      self->workspaces.emplace(workspace, std::move(isolated));
+    }
+    self->clients.emplace(client, Impl::Client{pair->second.name, local_security::sha256(token), policy});
+    try { self->persist_locked(); } catch (...) {
+      self->clients.erase(client);
+      if (!workspace.empty()) self->workspaces.erase(workspace);
+      return false;
+    }
     self->connections[pair->second.connection] = client; reply = std::move(pair->second.reply); self->pairings.erase(pair);
     result = success({{"clientId", client}, {"token", token}});
   } if (reply) reply(std::move(result)); return true;

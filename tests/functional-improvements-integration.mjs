@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { writePrivateConfig } from '../adapter/dist/src/private-config.js';
+import { ScopedXenonTab } from '../adapter/dist/src/scoped-client.js';
 
 const root = resolve(import.meta.dirname, '..'), build = resolve(root, process.env.XENON_TEST_BUILD_DIR ?? 'build');
 const run = `functional-improvements-${Date.now()}-${randomBytes(4).toString('hex')}`, profile = resolve(root, '.cache', run);
@@ -33,7 +34,14 @@ const alive = () => new Promise(resolve => {
   socket.once('error', () => { socket.destroy(); resolve(false); });
 });
 const scope = () => ({ agentSessionId: worker.agentSessionId, workspaceId: worker.workspaceId, tabId: tab.tabId });
-const raw = (name, args = {}) => client.callTool({ name: `xenon_${name}`, arguments: args });
+const metrics = { calls: 0, structuredBytes: 0, errors: 0, readRetries: 0, observations: {} };
+const raw = async (name, args = {}) => {
+  const result = await client.callTool({ name: `xenon_${name}`, arguments: args });
+  metrics.calls++;
+  metrics.structuredBytes += Buffer.byteLength(JSON.stringify(result.structuredContent ?? {}));
+  if (result.isError) metrics.errors++;
+  return result;
+};
 async function tool(name, args = {}) {
   const reply = await raw(name, args);
   assert(!reply.isError, JSON.stringify(reply.structuredContent));
@@ -42,7 +50,7 @@ async function tool(name, args = {}) {
 async function observe(extra = {}) {
   return until(async () => {
     const reply = await raw('observe', { ...scope(), ...extra });
-    if (reply.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(reply.structuredContent?.error?.code)) return false;
+    if (reply.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(reply.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
     assert(!reply.isError, JSON.stringify(reply.structuredContent));
     return reply.structuredContent;
   });
@@ -50,13 +58,18 @@ async function observe(extra = {}) {
 async function screenshot(extra = {}) {
   return until(async () => {
     const reply = await raw('screenshot', { ...scope(), ...extra });
-    if (reply.isError && ['privacy_guard_initializing', 'page_changed', 'screenshot_unverified'].includes(reply.structuredContent?.error?.code)) return false;
+    if (reply.isError && ['privacy_guard_initializing', 'page_changed', 'screenshot_unverified'].includes(reply.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
     return reply;
   });
 }
 async function check(name, fn) {
-  try { await fn(); results.push({ name, passed: true }); console.log(`PASS ${name}`); }
-  catch (error) { results.push({ name, passed: false, error: error.message }); console.error(`FAIL ${name}: ${error.message}`); }
+  const { calls, structuredBytes, errors, readRetries } = metrics;
+  const start = performance.now();
+  const record = { name, passed: false };
+  try { await fn(); record.passed = true; console.log(`PASS ${name}`); }
+  catch (error) { record.error = error.message; console.error(`FAIL ${name}: ${error.message}`); }
+  results.push({ ...record, elapsedMs: Math.round(performance.now() - start), primaryCalls: metrics.calls - calls,
+    structuredBytes: metrics.structuredBytes - structuredBytes, toolErrors: metrics.errors - errors, readRetries: metrics.readRetries - readRetries });
 }
 
 try {
@@ -73,9 +86,38 @@ try {
   }));
   await writePrivateConfig(config, identity);
 
+  // Keep the loading state until the test actually observes it. The browser
+  // can take longer than a short timer to return a click on a busy machine.
+  const asyncResult = Promise.withResolvers();
   server = http.createServer((request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (request.url === '/async-result') {
+      asyncResult.promise.then(() => response.end('Async Complete OK'));
+      return;
+    }
+    if (request.url === '/virtual') {
+      response.end(`<!doctype html><title>Virtual list</title>
+        <style>body{margin:0}#outer{height:80vh;overflow:auto}#pane{height:65vh;overflow:auto}
+        #rows{height:6400px;position:relative}button{position:absolute;width:100%;height:64px}</style>
+        <div id="outer"><div id="pane"><div id="rows"></div></div><div style="height:80vh"></div></div>
+        <p id="outcome">No selection</p>
+        <script>
+          const pane=document.getElementById("pane"),rows=document.getElementById("rows");
+          function render(){
+            const first=Math.floor(pane.scrollTop/64);
+            rows.replaceChildren();
+            for(let i=first;i<Math.min(100,first+Math.ceil(pane.clientHeight/64)+1);i++){
+              const b=document.createElement("button");
+              b.style.top=(64*i)+"px";b.textContent="Virtual item "+i;
+              b.onclick=()=>document.getElementById("outcome").textContent="Selected item "+i;
+              rows.append(b);
+            }
+          }
+          render();pane.addEventListener("scroll",render);
+        </script>`);
+      return;
+    }
     if (request.url === '/secret') {
       response.end(`<!doctype html><title>Protected Crop</title>
         <div id="safe" style="position:fixed;left:20px;top:20px;width:120px;height:40px;background:#eef">Public header</div>
@@ -123,7 +165,7 @@ try {
         document.querySelector('#note').addEventListener('keydown', e => { if (e.key === 'Enter') { enterPressed++; log(); } });
         document.querySelector('#mutateBtn').addEventListener('click', () => {
           document.querySelector('#status').textContent = 'Loading Async...';
-          setTimeout(() => { document.querySelector('#status').textContent = 'Async Complete OK'; }, 350);
+          fetch('/async-result').then(r => r.text()).then(text => { document.querySelector('#status').textContent = text; });
         });
         document.querySelector('#staleBtn').addEventListener('click', () => {
           document.querySelector('#staleBtn').textContent = 'Morphed Label';
@@ -140,6 +182,36 @@ try {
 
   browser = spawn(binary, [`--user-data-dir=${profile}`, `--broker-pipe=${pipeName}`], { windowsHide: true, stdio: 'ignore' });
   await until(alive, 30000);
+  await check('Host setup check verifies pairing and reports access without creating a worker', async () => {
+    const { stdout, stderr } = await runFile(process.execPath, [resolve(root, 'adapter/dist/src/cli.js'),
+      'check', '--config', config, '--format', 'json'], { windowsHide: true, timeout: 20000 });
+    assert.equal(stdout.length, 0);
+    assert(!stderr.includes(identity.token) && !stderr.includes(identity.clientId), 'Private pairing data in setup diagnostic');
+    assert.match(stderr, /Connected to Xenon/);
+    assert.match(stderr, /Connected workers: 0/);
+    assert.match(stderr, /Granted workspaces: 0/);
+    const snippet = JSON.parse(stderr.slice(stderr.indexOf('{')));
+    assert.deepEqual(snippet.mcpServers.xenon.args, [resolve(root, 'adapter/dist/src/cli.js'), 'serve', '--config', config]);
+  });
+  const controls = (action, ...extra) => runFile('pwsh.exe', ['-NoProfile', '-NonInteractive',
+    '-File', resolve(root, 'tests/fixtures/agent-controls.ps1'), '-BrowserPid', String(browser.pid),
+    '-Run', run, '-Action', action, ...extra], { windowsHide: true, timeout: 45000 });
+  await check('Native wizard pairs a disposable read-only host in a new isolated workspace', async () => {
+    const code = (await controls('setup')).stdout.trim();
+    assert.match(code, /^[a-f0-9]{12}$/);
+    const cli = resolve(root, 'adapter/dist/src/cli.js');
+    const path = resolve(profile, 'wizard-client.json');
+    const [paired] = await Promise.all([
+      runFile(process.execPath, [cli, 'pair', '--name', 'Xenon host ' + code, '--pipe', pipe,
+        '--output', path, '--format', 'json'], { windowsHide: true, timeout: 50000 }),
+      controls('approve', '-Code', code),
+    ]);
+    assert.equal(paired.stdout, '');
+    assert(paired.stderr.includes('mcpServers'));
+    const verified = await runFile(process.execPath, [cli, 'check', '--config', path], { windowsHide: true, timeout: 20000 });
+    assert.match(verified.stderr, /Granted workspaces: 1 \(0 interactive\)/);
+    assert.match(verified.stderr, /Page interaction is disabled/);
+  });
   client = new Client({ name: 'Functional improvements fixture', version: '1' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve(root, 'adapter/dist/src/cli.js'), 'serve', '--config', config, '--evidence-root', evidenceRoot], stderr: 'pipe' }));
 
@@ -161,6 +233,7 @@ try {
     const compactBytes = Buffer.byteLength(JSON.stringify(compact.nodes), 'utf8');
     const fullTotalBytes = Buffer.byteLength(JSON.stringify(full), 'utf8');
     const compactTotalBytes = Buffer.byteLength(JSON.stringify(compact), 'utf8');
+    metrics.observations = { fullBytes, compactBytes, fullTotalBytes, compactTotalBytes };
     assert(compactBytes < fullBytes * 0.55, `Expected >=45% node reduction, got ${compactBytes} vs ${fullBytes}`);
     assert(compactTotalBytes < fullTotalBytes * 0.55, `Expected >=45% total payload reduction, got ${compactTotalBytes} vs ${fullTotalBytes}`);
     console.log(`  nodes JSON: full=${fullBytes}B -> compact=${compactBytes}B (${Math.round((1 - compactBytes / fullBytes) * 100)}% smaller)`);
@@ -197,7 +270,8 @@ try {
     const trigger = obs.nodes.find(n => n.name === 'Trigger Async');
     assert(trigger?.ref);
     await tool('interact', { ...scope(), ownershipGeneration: tab.ownershipGeneration, operationId: randomUUID(), observationId: obs.observationId, action: 'click', elementRef: trigger.ref });
-    const loadingMatch = (await tool('wait', { ...scope(), anyOf: ['never-there', 'loading async'], returnMode: 'matching', compact: true, timeoutMs: 5000 })).structuredContent;
+    const loadingMatch = (await tool('wait', { ...scope(), anyOf: ['never-there', 'loading async'], returnMode: 'matching', compact: true, timeoutMs: 5000 })
+      .finally(asyncResult.resolve)).structuredContent;
     assert.equal(loadingMatch.status, 'matched');
     assert.equal(loadingMatch.matchedText, 'loading async');
     assert(typeof loadingMatch.observationId === 'string' && loadingMatch.observationId.length > 0);
@@ -253,7 +327,7 @@ try {
   await check('xenon_inspect supports compact sinceObservationId delta alongside valid PNG and --evidence-root saved paths', async () => {
     const firstReply = await until(async () => {
       const r = await raw('inspect', { ...scope(), compact: true });
-      if (r.isError && ['privacy_guard_initializing', 'inspection_changed', 'page_changed'].includes(r.structuredContent?.error?.code)) return false;
+      if (r.isError && ['privacy_guard_initializing', 'inspection_changed', 'page_changed'].includes(r.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
       assert(!r.isError, JSON.stringify(r.structuredContent));
       return r;
     });
@@ -270,7 +344,7 @@ try {
 
     const deltaReply = await until(async () => {
       const r = await raw('inspect', { ...scope(), compact: true, sinceObservationId: first.observationId });
-      if (r.isError && ['privacy_guard_initializing', 'inspection_changed', 'page_changed'].includes(r.structuredContent?.error?.code)) return false;
+      if (r.isError && ['privacy_guard_initializing', 'inspection_changed', 'page_changed'].includes(r.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
       assert(!r.isError, JSON.stringify(r.structuredContent));
       return r;
     });
@@ -385,7 +459,7 @@ try {
     // Observe the newly created tab directly without calling xenon_tabs first.
     const popupObs = await until(async () => {
       const r = await raw('observe', { agentSessionId: worker.agentSessionId, workspaceId: worker.workspaceId, tabId: created.tabId, compact: true });
-      if (r.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(r.structuredContent?.error?.code)) return false;
+      if (r.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(r.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
       assert(!r.isError, JSON.stringify(r.structuredContent));
       return r.structuredContent.nodes.some(n => n.name === 'Popup Tab Ready') ? r.structuredContent : false;
     });
@@ -407,7 +481,7 @@ try {
       const obsA = await observe({ compact: true });
       const obsB = await until(async () => {
         const r = await raw('observe', { agentSessionId: workerB.agentSessionId, workspaceId: workerB.workspaceId, tabId: tabB.tabId, compact: true });
-        if (r.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(r.structuredContent?.error?.code)) return false;
+        if (r.isError && ['privacy_guard_initializing', 'page_changed', 'OBSERVATION_CHANGED'].includes(r.structuredContent?.error?.code)) { metrics.readRetries++; return false; }
         assert(!r.isError, JSON.stringify(r.structuredContent));
         return r.structuredContent.nodes.some(n => n.name === 'Popup Tab Ready') ? r.structuredContent : false;
       });
@@ -468,6 +542,32 @@ try {
     await until(async () => (await observe({ compact: true })).nodes.some(n => n.name === 'Functional Fixture Ready'));
   });
 
+  await check('Native activity panel shows current tabs and recent actions without taking ownership', async () => {
+    const before = (await tool('control_status', scope())).structuredContent;
+    await controls('activity');
+    const after = (await tool('control_status', scope())).structuredContent;
+    assert.equal(after.ownerSessionId, worker.agentSessionId);
+    assert.equal(after.ownershipGeneration, before.ownershipGeneration);
+  });
+
+  await check('Nested virtual list exposes new visible rows after scroll and activates a fresh row', async () => {
+    const mutation = () => ({ ...scope(), ownershipGeneration: tab.ownershipGeneration, operationId: randomUUID() });
+    await tool('navigate', { ...mutation(), action: 'navigate', url: base + '/virtual' });
+    const before = await until(async () => {
+      const obs = await observe({ compact: true });
+      return obs.nodes.some(n => n.name === 'Virtual item 0' && n.ref) && obs;
+    });
+    const initial = new Set(before.nodes.map(n => n.name));
+    await tool('interact', { ...mutation(), action: 'scroll', direction: 'down', amount: 580, observationId: before.observationId });
+    const { obs, row } = await until(async () => {
+      const obs = await observe({ compact: true });
+      const rows = obs.nodes.filter(n => n.ref && /^Virtual item [0-9]+$/.test(n.name) && !initial.has(n.name));
+      return rows.length >= 2 && { obs, row: rows[Math.floor(rows.length / 2)] };
+    });
+    await tool('interact', { ...mutation(), action: 'click', elementRef: row.ref, observationId: obs.observationId });
+    await until(async () => (await observe({ compact: true })).nodes.some(n => n.name === row.name.replace('Virtual', 'Selected')));
+  });
+
   await check('Cropped xenon_screenshot produces exact cropped PNG and still blocks protected pages', async () => {
     const fullReply = await screenshot();
     assert(!fullReply.isError);
@@ -501,12 +601,13 @@ try {
     assert.equal(rev.attentionKind, 'review');
     assert.equal(rev.attentionPersists, true);
 
-    const ready = (await tool('wait_ready', { ...scope(), timeoutMs: 2000, waitForHelpResolution: true })).structuredContent;
+    const bound = new ScopedXenonTab(client, scope());
+    const ready = (await bound.waitReady({ timeoutMs: 2000, waitForHelpResolution: true })).structuredContent;
     assert.equal(ready.status, 'ready', 'review mark should not block waitForHelpResolution');
 
     const help = (await tool('attention', { ...scope(), ownershipGeneration: tab.ownershipGeneration, action: 'request', kind: 'help', persist: false, reason: 'Need CAPTCHA' })).structuredContent;
     assert.equal(help.attentionKind, 'help');
-    const timedOut = (await tool('wait_ready', { ...scope(), timeoutMs: 200, waitForHelpResolution: true })).structuredContent;
+    const timedOut = (await bound.waitReady({ timeoutMs: 200, waitForHelpResolution: true })).structuredContent;
     assert.equal(timedOut.status, 'timeout', 'active help request should hold waitForHelpResolution until cleared');
 
     await tool('attention', { ...scope(), ownershipGeneration: tab.ownershipGeneration, action: 'clear' });
@@ -519,9 +620,13 @@ try {
 } finally {
   await client?.close().catch(() => {});
   if (browser?.pid) await runFile('taskkill.exe', ['/PID', String(browser.pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
-  if (server) await new Promise(resolve => server.close(resolve));
+  if (server) {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
   if (initialHash) results.push({ name: 'Binary unchanged during validation', passed: await hash() === initialHash });
-  const report = { run, capturedAt: new Date().toISOString(), binary, applicationDllSha256: initialHash, passed: results.every(r => r.passed), results };
+  const report = { run, capturedAt: new Date().toISOString(), binary, applicationDllSha256: initialHash,
+    observationBytes: metrics.observations, passed: results.every(r => r.passed), results };
   await mkdir(resolve(root, 'out'), { recursive: true });
   const reportPath = resolve(root, `out/${run}.json`);
   await writeFile(reportPath, JSON.stringify(report, null, 2));

@@ -30,6 +30,9 @@ class Broker {
   void clear_developer_trace();
   Json developer_trace() const;
   bool approve_pairing(const std::string& request_id);
+  // Native wizard only. Returns the ID of the new isolated workspace on success.
+  std::string approve_setup(const std::string& request_id, const std::string& expected_name, bool interaction);
+  Json recent_activity() const;
   bool deny_pairing(const std::string& request_id);
   bool share_workspace(const std::string& workspace_id, const std::string& client_id);
   bool configure_client(const std::string& client_id, const ClientPolicy& policy);
@@ -104,6 +107,7 @@ class Broker {
   void stop_all();
 
  private:
+  bool approve_impl(const std::string& request_id, const std::string& expected_name, bool interaction, std::string& workspace);
   void open_human_workspace_impl(const std::string& url, Reply reply, bool private_mode, bool initial, const std::string& name = {});
   struct Impl;
   std::shared_ptr<Impl> impl_;

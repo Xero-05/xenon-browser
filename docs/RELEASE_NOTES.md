@@ -1,6 +1,16 @@
 # Release notes
 
-## Unreleased
+## 0.1.15
+
+Unreleased candidate. Read the [profile migration notes](RELEASE-0.1.15.md#recovery-and-performance) before testing.
+
+- Save changed operation records in SQLite, sharing durable commits across concurrent tabs. Version 3 pairs the settings file with its operation journal.
+- Use **Connect an agent** to grant read-only or interactive access to a new workspace. **Open live activity** shows up to 20 recent operations.
+- Target CEF 158.0.7 with Chromium 158.0.8127.108. Custom media and extension validation is tracked separately.
+
+- Open **Menu → Agent activity** to find help requests, reviews, paused tabs and other agent tabs across windows. Selecting a row opens the tab with its ownership intact.
+- Print JSON or TOML host configuration during pairing, or run `check --config` to verify an existing connection and review access.
+- The scoped helper supports `tab.waitReady()` and typed `relativePath` file lookup. The [implementation plan](IMPLEMENTATION_PLAN.md) tracks remaining work for the combined update.
 
 ## 0.1.14
 

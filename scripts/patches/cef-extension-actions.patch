@@ -784,8 +784,8 @@ diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/ext
 +#include "cef/libcef/browser/chrome/extensions/chrome_extension_util.h"
 +#endif
  
+ #include "base/memory/weak_ptr.h"
  #include "base/metrics/histogram_functions.h"
- #include "base/metrics/histogram_macros.h"
 @@ -1847,6 +1851,45 @@
      int window_id,
      int tab_index) {
@@ -896,7 +896,7 @@ diff --git a/chrome/browser/extensions/api/extension_action/extension_action_api
  
  #include <stddef.h>
  
-@@ -544,6 +549,16 @@
+@@ -536,6 +541,16 @@
      }
    }
  
@@ -912,7 +912,7 @@ diff --git a/chrome/browser/extensions/api/extension_action/extension_action_api
 +#endif
    BrowserWindowInterface* browser = nullptr;
    Profile* profile = Profile::FromBrowserContext(browser_context());
-   std::string error;
+   if (window_id == extension_misc::kCurrentWindowId) {
 diff --git a/chrome/browser/extensions/api/side_panel/side_panel_api.cc b/chrome/browser/extensions/api/side_panel/side_panel_api.cc
 --- a/chrome/browser/extensions/api/side_panel/side_panel_api.cc
 +++ b/chrome/browser/extensions/api/side_panel/side_panel_api.cc

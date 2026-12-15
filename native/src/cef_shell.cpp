@@ -18,6 +18,7 @@
 #include "xenon/agent_overlay.hpp"
 #include "xenon/attention_notices.hpp"
 #include "xenon/attention_queue.hpp"
+#include "xenon/agent_activity.hpp"
 #include "xenon/introduction.hpp"
 #include "xenon/pointer_motion.hpp"
 #include "xenon/pointer_overlay.hpp"
@@ -65,7 +66,7 @@ enum ShellId {Back=2001,Forward,Reload,Address,Go,Controls,Menu,NewTab,Tree,Find
   // Site-information bubble children; SiteSetting+n is the nth site::settings combo.
   SiteClose=2700,SiteBack,SiteConnection,SiteCertificate,SiteCookies,SiteSettings,SiteReset,SiteTitle,SiteSubtitle,SiteText,SiteDetails,SitePermissions,SiteSetting=2720,SiteSettingLabel=2740,
   DeveloperTitle=2800,DeveloperHint,DeveloperFilter,DeveloperList,DeveloperStatus,DeveloperNodeDetails,DeveloperPick,
-  AttentionNext=2850,AttentionItem=2860};
+  AttentionNext=2850,AttentionItem=2860,ActivityPanel=2998,SetupAgent,AgentActivityItem=3000};
 static_assert(Address==2004&&Controls==2006&&Passwords==ui::password_anchor_id&&AttentionQueue==2018,"Toolbar control IDs stay stable");
 static_assert(MenuThemeSystem==2111&&MenuThemeLight==2112&&MenuThemeDark==2113,"Theme command IDs stay stable");
 // Site-settings and cookie panel controls; SitePanelSetting+n is the nth site::settings combo.
@@ -1186,13 +1187,37 @@ struct BrowserShell::Impl {
     void show_find(){find_visible=true;layout();SetFocus(find_text);SendMessageW(find_text,EM_SETSEL,0,-1);}
     void hide_find(){find_visible=false;shell.engine.native_command(selected,"find-close");layout();shell.engine.native_command(selected,"focus");}
     void focus_address(){SetFocus(address);SendMessageW(address,EM_SETSEL,0,-1);}
-    void popup(HMENU menu,int id){RECT rect{};GetWindowRect(controls.at(id),&rect);const auto chosen=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_TOPALIGN,rect.right,rect.bottom+d(2),0,window,nullptr);DestroyMenu(menu);if(chosen)command(chosen);}
+    void append_agent_activity(HMENU menu_handle,const std::vector<AgentActivityRow>& rows){
+      auto activity=CreatePopupMenu();
+      AppendMenuW(activity,MF_STRING,ActivityPanel,ui::tr(L"Open live activity…"));
+      AppendMenuW(activity,MF_STRING,SetupAgent,ui::tr(L"Connect an agent…"));
+      AppendMenuW(activity,MF_SEPARATOR,0,nullptr);
+      if(rows.empty())AppendMenuW(activity,MF_STRING|MF_GRAYED,0,ui::tr(L"No agent tabs"));
+      for(size_t i=0;i<rows.size();++i){
+        const auto& row=rows[i];
+        const auto ws=shell.workspace_names.find(row.workspace_id);
+        const auto workspace=ws==shell.workspace_names.end()?std::wstring(ui::tr(L"Workspace")):short_title(ws->second,30);
+        auto label=std::wstring(L"[")+activity_label(row.status)+L"] "+shell.help_agent(row.tab_id)+L" · "+workspace;
+        const auto host=shell.hosts.find(row.tab_id);
+        if(host!=shell.hosts.end()&&!host->second.metadata.value("protected",false)){
+          const auto title=str(host->second.metadata,"title");
+          if(!title.empty())label+=L" — "+short_title(title,42);
+        }
+        AppendMenuW(activity,MF_STRING|(row.tab_id==selected?MF_CHECKED:0),AgentActivityItem+i,
+                    menu_text(omnibox::printable(label)).c_str());
+      }
+      AppendMenuW(activity,MF_SEPARATOR,0,nullptr);
+      AppendMenuW(activity,MF_STRING,Controls,ui::tr(L"Xenon Controls…"));
+      AppendMenuW(menu_handle,MF_POPUP,reinterpret_cast<UINT_PTR>(activity),ui::tr(L"Agent activity"));
+    }
     void menu(){auto popup_menu=CreatePopupMenu();auto item=[&](HMENU target,int id,const wchar_t* caption,bool enabled=true){AppendMenuW(target,MF_STRING|(enabled?0:MF_GRAYED),id,caption);};const auto separator=[&](HMENU target){AppendMenuW(target,MF_SEPARATOR,0,nullptr);};
       // As in Chromium, an available update leads the menu.
       if(!update_version.empty()){const auto caption=ui::format(ui::tr(L"Update Xenon to {0}…"),{ui::wide(update_version)});item(popup_menu,MenuUpdates,caption.c_str());separator(popup_menu);}
       item(popup_menu,MenuNewTab,ui::tr(L"New tab\tCtrl+T"));item(popup_menu,MenuNewWindow,ui::tr(L"New window\tCtrl+N"));item(popup_menu,MenuPrivate,ui::tr(L"New private workspace\tCtrl+Shift+N"));separator(popup_menu);
       item(popup_menu,MenuHistory,ui::tr(L"History\tCtrl+H"));item(popup_menu,MenuClearData,ui::tr(L"Clear browsing data…\tCtrl+Shift+Del"));item(popup_menu,MenuDownloads,ui::tr(L"Downloads\tCtrl+J"));item(popup_menu,MenuBookmarks,ui::tr(L"Bookmarks\tCtrl+Shift+O"));item(popup_menu,MenuImport,ui::tr(L"Import bookmarks and history…"));item(popup_menu,MenuPasswords,ui::tr(L"Passwords"));item(popup_menu,MenuManageExtensions,ui::tr(L"Extensions"));separator(popup_menu);
       item(popup_menu,MenuReopenTab,ui::tr(L"Reopen closed tab\tCtrl+Shift+T"),!shell.closed_tabs.empty());item(popup_menu,MenuCloseWorkspaceTabs,ui::tr(L"Close all tabs in this workspace…"),shell.workspace_tab_count(workspace())>0);separator(popup_menu);
+      const auto activity=agent_activity_rows(shell.states);
+      append_agent_activity(popup_menu,activity);
       auto zoom=CreatePopupMenu();item(zoom,MenuZoomIn,ui::tr(L"Zoom in\tCtrl++"));item(zoom,MenuZoomOut,ui::tr(L"Zoom out\tCtrl+-"));item(zoom,MenuZoomReset,ui::tr(L"Reset zoom\tCtrl+0"));AppendMenuW(popup_menu,MF_POPUP,reinterpret_cast<UINT_PTR>(zoom),ui::tr(L"Zoom"));
       item(popup_menu,MenuFullscreen,fullscreen()?ui::tr(L"Exit full screen\tF11"):ui::tr(L"Full screen\tF11"));
       item(popup_menu,MenuFind,ui::tr(L"Find on page\tCtrl+F"));item(popup_menu,MenuBookmark,ui::tr(L"Bookmark this page\tCtrl+D"));item(popup_menu,MenuPrint,ui::tr(L"Print\tCtrl+P"));item(popup_menu,MenuPdf,ui::tr(L"Save as PDF…"));item(popup_menu,MenuPermissions,ui::tr(L"Site settings"));separator(popup_menu);
@@ -1206,7 +1231,14 @@ struct BrowserShell::Impl {
       auto help=CreatePopupMenu();item(help,MenuQuickTour,ui::tr(L"Quick tour"));item(help,MenuDocumentation,ui::tr(L"GitHub documentation"));item(help,MenuUpdates,ui::tr(L"Check for updates"));item(help,MenuAbout,ui::tr(L"About Xenon"));item(help,MenuNotices,ui::tr(L"Third-party notices"));
       AppendMenuW(popup_menu,MF_POPUP,reinterpret_cast<UINT_PTR>(help),ui::tr(L"Help"));item(popup_menu,MenuDeveloper,ui::tr(L"Developer mode"));separator(popup_menu);
       item(popup_menu,MenuCloseWindow,ui::tr(L"Close window\tCtrl+Shift+W"));item(popup_menu,MenuExit,ui::tr(L"Exit Xenon"));
-      popup(popup_menu,Menu);
+      RECT rect{};GetWindowRect(controls.at(Menu),&rect);
+      const auto chosen=TrackPopupMenu(popup_menu,TPM_RETURNCMD|TPM_RIGHTALIGN|TPM_TOPALIGN,rect.right,rect.bottom+d(2),0,window,nullptr);
+      DestroyMenu(popup_menu);
+      if(chosen==ActivityPanel)shell.native.show_section(NativeUi::Section::activity);
+      else if(chosen==SetupAgent)shell.native.show_section(NativeUi::Section::setup);
+      else if(chosen>=AgentActivityItem&&static_cast<size_t>(chosen-AgentActivityItem)<activity.size())
+        shell.jump_to_tab(activity[static_cast<size_t>(chosen-AgentActivityItem)].tab_id);
+      else if(chosen)command(chosen);
     }
     bool extensions_loading=false,extensions_show_pending=false;std::string extensions_last_error;
     std::unique_ptr<ExtensionPanel> extension_panel;
@@ -2652,10 +2684,11 @@ BrowserShell::BrowserShell(Broker& broker,CefEngine& engine,NativeUi& native,Ext
   impl_->messages=CreateWindowExW(0,L"XenonShellMessages",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,branding_module(),impl_.get());
   if(!impl_->messages||!impl_->create_frame())throw std::runtime_error("Cannot create native browser shell");
   impl_->active=impl_->frames.front().get();
+  native.set_tab_callback([self=impl_.get()](const std::string& id){self->jump_to_tab(id);});
   impl_->page_popups.start([self=impl_.get()](HWND source){return self->page_popup_allowed(source);},[self=impl_.get()](HWND source){self->engine.dismiss_page_popups(source);});
   SetTimer(impl_->messages,1,16,nullptr);SetTimer(impl_->messages,2,1000,nullptr);
 }
-BrowserShell::~BrowserShell(){impl_->data.flush();impl_->hide_help_notice();if(impl_->messages){KillTimer(impl_->messages,1);KillTimer(impl_->messages,2);}
+BrowserShell::~BrowserShell(){impl_->native.set_tab_callback({});impl_->data.flush();impl_->hide_help_notice();if(impl_->messages){KillTimer(impl_->messages,1);KillTimer(impl_->messages,2);}
   for(auto& panel:impl_->panels)if(panel->window)DestroyWindow(panel->window);if(impl_->ghost)DestroyWindow(impl_->ghost);
   for(auto& frame:impl_->frames)if(frame->window)DestroyWindow(frame->window);if(impl_->messages)DestroyWindow(impl_->messages);}
 void BrowserShell::show(){auto frame=impl_->primary();if(!frame)return;ShowWindow(frame->window,SW_SHOWNORMAL);SetWindowPos(frame->window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);SetForegroundWindow(frame->window);}

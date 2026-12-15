@@ -1,6 +1,6 @@
 # Using Xenon
 
-Xenon is a Windows x64 browser for human browsing and external MCP agents. This guide describes **0.1.7**; see the [release notes](RELEASE_NOTES.md#017) for what changed. Start with [installation and pairing](GETTING_STARTED.md) if you have not connected a client.
+Xenon is a Windows x64 browser for human browsing and external MCP agents. This guide describes **0.1.15**; see the [release notes](RELEASE_NOTES.md#0115) for what changed. Start with [installation and pairing](GETTING_STARTED.md) if you have not connected a client.
 
 ## Browser and Controls
 
@@ -209,15 +209,23 @@ If a page warns about unsaved changes when you reload or navigate away, Controls
 
 The browser defaults to 16 concurrently connected workers across all clients, plus a separate 64-tab limit. New clients also have a quota of four concurrent workers and four automatically created workspaces, configurable in Controls. Legacy clients retain their existing capabilities and migrated global worker limit until configured. Both global and client limits apply. Retiring or disconnecting workers frees connected capacity; removing an automatic workspace frees its workspace quota. A native startup option can set the global worker limit to 1–256; these are resource limits, not tested performance claims. See [worker lifecycle](MCP.md#worker-capacity-and-retirement).
 
+### Connect an agent
+
+Open **Xenon Controls → Connect an agent** to pair a JSON or TOML host with a new workspace. Follow the [guided setup](GETTING_STARTED.md#guided-setup). **Start over** generates a different command. Previously approved clients retain their permissions until you revoke them in **Clients**.
+
+### Find agent tabs
+
+Open **Menu → Agent activity** for a snapshot of agent tabs across windows. Each row shows the status, agent and workspace. Choose a row to visit that tab. Ownership stays with the current owner. **Sending input** means an input operation is active. **Idle** means the tab is between inputs and the agent may still be working. Reopen the menu to refresh the list. Choose **Open live activity** for an automatically updated view. Double-click a row to visit its tab or select **Manage workspace** to view ownership controls. The panel shows up to 20 recent operation outcomes in memory, with the newest first. Completion describes the command, and website success requires separate verification. For permissions or **Stop all agents**, choose **Xenon Controls**.
+
 ### When an agent needs your help
 
-An agent can ask you to come to a tab it controls, for example to solve a CAPTCHA, finish MFA, use a passkey or approve something only you should decide. The tab's border pulses orange in the sidebar; inside a collapsed workspace, the workspace row pulses instead. If that window is in the background, its taskbar button flashes. The pulse stops once you have been at the tab: it is selected in the window you are using and you move the mouse or type. The tab then keeps a steady orange outline until the agent withdraws the request. With Windows animation effects off, the outline is steady orange from the start.
+An agent can ask you to come to a tab it controls, for example to solve a CAPTCHA, finish MFA, use a passkey or approve something only you should decide. The tab's border pulses orange in the sidebar; inside a collapsed workspace, the workspace row pulses instead. If that window is in the background, its taskbar button flashes. The pulse stops once you have been at the tab: it is selected in the window you are using and you move the mouse or type. The tab then keeps a steady orange outline while the request is open. The toolbar’s **Attention queue** lists requests across windows, with help ahead of review. With Windows animation effects off, the outline is steady orange from the start.
 
 Turn on **Settings → Agents → Show a Windows notification when an agent needs your help** to also get a Windows notification when you are not in that Xenon window. It names the agent, quotes its note and shows the tab's site, never the page title. Select it to bring Xenon forward on that tab. Each tab notifies at most once a minute, and Windows Focus assist and notification settings still apply.
 
-The note is the agent's own words, not Xenon's or the website's, and an agent can be wrong or misled by a page. Never type a password or code somewhere just because a note asks for it; use the site as you normally would. Asking for help does not pause the agent or change ownership; your page input pauses it as usual. **Dismiss help request** in the tab's right-click menu or the ownership chip withdraws a request; the agent can ask again. Taking ownership, closing the tab or the agent disconnecting also ends it.
+The note is the agent's own words, not Xenon's or the website's, and an agent can be wrong or misled by a page. Never type a password or code somewhere just because a note asks for it; use the site as you normally would. Asking for help does not pause the agent or change ownership; your page input pauses it as usual. Choose **Hold while I work** to keep the agent paused even when you stop typing. When finished, choose **Done — resume agent**. The agent needs fresh page evidence before acting again. **Dismiss help request** in the tab's right-click menu or the ownership chip withdraws a request; the agent can ask again. Taking ownership, closing the tab or the agent disconnecting also ends it.
 
-An agent can also mark a tab for you when it finishes, such as a filled form ready for your review. That mark stays after the agent has disconnected or finished, so the result is waiting for you; only the tabs the agent marked light up. It stays, even after you have looked at it, until you choose **Dismiss help request**, close the tab, take ownership, another agent takes the tab, or you remove the agent's permission to interact. Marks do not survive restarting Xenon.
+An agent can also mark a tab for you when it finishes, such as a filled form ready for your review. That mark stays after the agent has disconnected or finished, so the result is waiting for you; only the tabs the agent marked light up. It stays, even after you have looked at it, until you choose **Mark reviewed**, close the tab, take ownership, another agent takes the tab, or you remove the agent's permission to interact. Marks do not survive restarting Xenon.
 
 ### Keeping agent tabs open
 

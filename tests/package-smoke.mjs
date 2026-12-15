@@ -43,6 +43,7 @@ async function check(name, fn) {
 }
 assert(!(await pipeAlive()), 'The generated package test pipe is already in use. Start a fresh test run.');
 await mkdir(profile, { recursive: true });
+await writeFile(resolve(profile, 'ui-settings.json'), JSON.stringify({ version: 1, introductionCompleted: true, automaticUpdateChecks: false }));
 const config = { clientId: 'package_fixture', token: randomBytes(32).toString('hex'), pipe: pipePath };
 const configPath = resolve(profile, 'client-config.json');
 await writePrivateConfig(configPath, config);
@@ -61,9 +62,14 @@ try {
     assert.equal(branding.applicationDllSha256, applicationDllSha256);
     assert.equal(branding.executableSha256, manifest.files.find(file => file.path === 'Xenon.exe')?.sha256);
   });
-  browser = spawn(resolve(release, 'Xenon.exe'), [`--user-data-dir=${profile}`, `--broker-pipe=${pipeName}`], { windowsHide: true, stdio: 'ignore' });
+  browser = spawn(resolve(release, 'Xenon.exe'), [`--user-data-dir=${profile}`, `--broker-pipe=${pipeName}`], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  browser.stderr.resume();
   await check('Packaged CEF browser and bundled Node MCP adapter connect', async () => {
-    await until(pipeAlive, 30000);
+    await until(() => {
+      if (browser.exitCode === 1459) throw Error('Windows denied the required sandbox desktop. Verify the installation location and session.');
+      assert.equal(browser.exitCode, null, 'Packaged browser exited during startup with code ' + browser.exitCode);
+      return pipeAlive();
+    }, 30000);
     client = new Client({ name: 'Xenon release smoke', version: '1' });
     await client.connect(new StdioClientTransport({ command: resolve(release, 'runtime/node.exe'),
       args: [resolve(release, 'adapter/dist/src/cli.js'), 'serve', '--config', configPath, '--evidence-dir', evidenceDirectory], stderr: 'pipe' }));

@@ -11,7 +11,7 @@
 [![最新版本](https://img.shields.io/github/v/release/Xero-05/xenon-browser?label=release&color=0f766e)](https://github.com/Xero-05/xenon-browser/releases/latest)
 [![Windows 发行构建](https://github.com/Xero-05/xenon-browser/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/Xero-05/xenon-browser/actions/workflows/windows.yml)
 [![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4)](docs/GETTING_STARTED.md)
-[![27 个 MCP 工具](https://img.shields.io/badge/MCP-27%20tools-6e56cf)](docs/MCP.md)
+[![28 个 MCP 工具](https://img.shields.io/badge/MCP-28%20tools-6e56cf)](docs/MCP.md)
 [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [**下载 Windows 版本**](https://github.com/Xero-05/xenon-browser/releases/latest) · [快速入门](docs/GETTING_STARTED.md) · [用户指南](docs/USER_GUIDE.md) · [智能体指南](docs/AGENT_GUIDE.md) · [MCP 参考](docs/MCP.md)
@@ -32,18 +32,19 @@
 - **机密留在原生层。** 已保存的密码存放在加密凭据库中，由原生代码填写，MCP 永远不会返回它们。智能体无法发起通行密钥提示、打开其他应用或共享你的屏幕。
 - **自带模型。** Xenon 不内置大语言模型，也不需要模型 API 密钥。模型由你的本地 stdio MCP 宿主提供。
 
-## 0.1.7 的新功能
+## 即将推出的 0.1.15
 
-0.1.7 取代已撤回的 0.1.6，是 0.1.5 之后首个包含以下改动的版本。
+- **连接代理。** 为 JSON 或 TOML 主机生成设置，并在独立工作区尝试首个任务。默认选择只读访问。
+- **实时活动。** 在所有窗口中查找暂停的标签页、求助和审阅请求。在控制中心查看最近 20 条操作结果。
+- **增量恢复。** 输入前只需保存有变化的操作记录。试用开发版前请阅读[配置文件迁移说明](docs/RELEASE-0.1.15.md#recovery-and-performance)。
 
-- **H.264 和 AAC 视频由 Windows 解码。** MP4 视频和流媒体可与 WebM 一样播放。H.264 由你的显卡硬件解码，AAC 由 Windows Media Foundation 解码；Xenon 本身不包含这两种格式的解码器。
-- **繁忙标签页旁的视频更流畅。** 带动画的后台标签页不再让你正在观看的视频卡顿；被遮挡的标签页在没有智能体操作时每秒只绘制一帧。
-- **智能体可以请你帮忙。** 借助新的 `xenon_attention` 工具，遇到 CAPTCHA、MFA 或需要你批准的操作时，智能体可以让标签页闪烁橙色；如果你允许，还会显示一条可打开该标签页的 Windows 通知。
-- **更聪明的地址栏。** 根据历史记录和书签给出建议并自动补全，可选择搜索引擎，还新增了网站信息按钮，用来查看证书、Cookie 和网站设置。
-- **日常必备功能。** 全屏（**F11**）、标签页网站图标、带文件夹的书签管理器、可搜索的历史记录、**清除浏览数据**、设置窗口，以及从 Chrome、Edge 等 Chromium 浏览器导入书签和历史记录。
-- **与 Windows 更好地配合。** 可设为默认浏览器，在对应应用中打开 `mailto:` 和会议链接，并在视频会议中共享屏幕；每项操作都需先在原生提示中确认。
+## 近期改进（截至 0.1.14）
 
-阅读 [0.1.7 说明](docs/RELEASE-0.1.7.md)或[全部发行说明](docs/RELEASE_NOTES.md)（英文）。
+- **更精简的页面观察。** 紧凑模式会移除重复文本和不必要的布局信息。智能体也可以只获取上次观察以来的变化。
+- **更可靠的文件上传。** 智能体可以操作短暂显示的上传菜单，并使用你已批准的文件完成待处理的文件选择。你亲自点击时，仍会打开常规的 Windows 文件选择窗口。
+- **更方便的协作。** 待处理队列区分求助请求和等待审阅的工作。使用“操作时保持暂停”和“完成 — 恢复代理”决定智能体何时继续。
+
+阅读 [0.1.15 说明](docs/RELEASE-0.1.15.md)或[全部发行说明](docs/RELEASE_NOTES.md)（英文）。
 
 ## 应用截图
 
@@ -98,7 +99,7 @@
 
 ## MCP 工具
 
-Xenon 通过严格校验参数的 TypeScript MCP stdio 适配器提供 **27 个工具**。响应包含结构化 JSON 和 JSON 文本，截图还会附带 MCP 图像内容。[智能体指南](docs/AGENT_GUIDE.md)提供可直接复制的宿主指令，[MCP 参考](docs/MCP.md)说明参数、页面证据和错误处理。
+Xenon 通过严格校验参数的 TypeScript MCP stdio 适配器提供 **28 个工具**。响应包含结构化 JSON 和 JSON 文本，截图还会附带 MCP 图像内容。[智能体指南](docs/AGENT_GUIDE.md)提供可直接复制的宿主指令，[MCP 参考](docs/MCP.md)说明参数、页面证据和错误处理。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -106,12 +107,13 @@ Xenon 通过严格校验参数的 TypeScript MCP stdio 适配器提供 **27 个�
 | `xenon_workspaces` | 列出已授权给该配对客户端的工作区。 |
 | `xenon_tabs`, `xenon_tab_create`, `xenon_tab_close` | 在授权范围内列出、打开和关闭标签页。 |
 | `xenon_control_status`, `xenon_control` | 查看控制权，并凭当前控制权版本号获取、释放或交接控制权。 |
+| `xenon_wait_ready` | 等待用户暂停或求助请求结束。继续操作前需重新观察页面。 |
 | `xenon_activity` | 读取可信的用户活动与暂停元数据，不含输入内容和页面文本。支持的宿主还可订阅 `xenon://control/activity`。 |
 | `xenon_attention` | 请用户前往你控制的标签页：其边框会闪烁橙色，用户开启后还会显示可打开该标签页的 Windows 通知。完成后清除请求。 |
 | `xenon_observe`, `xenon_screenshot` | 获取有界视口证据和只含网页内容的图像，并检查文档身份与证据是否仍然有效。 |
 | `xenon_inspect` | 在同一个 `observationId` 下返回已渲染节点、允许的网页截图和控制状态。采集期间发生变化的证据不会返回；这是经过校验的采集区间，而非原子快照。 |
 | `xenon_navigate`, `xenon_interact`, `xenon_wait`, `xenon_dialog` | 导航、执行有限时长的完整操作、等待已渲染文本，以及处理智能体控制的 JavaScript 对话框。原生安全提示仍由用户处理。 |
-| `xenon_batch` | 在一次调用中按顺序执行最多 16 个已观察到的填写、选择、勾选或点击操作，并报告每一步的结果。 |
+| `xenon_batch` | 在一次调用中按顺序执行最多 16 个填写、选择、勾选、点击、悬停、按键或滚动操作，并报告每一步的结果。 |
 | `xenon_accounts`, `xenon_login` | 列出已授权账号的元数据，并请求受保护登录；不会返回凭据库中的用户名或密码。 |
 | `xenon_folders`, `xenon_files`, `xenon_upload`, `xenon_downloads` | 查找已批准的句柄、选择已授权的上传文件，以及查看下载元数据。 |
 | `xenon_operation` | 在超时或断开连接后检查保留的变更操作，再决定下一步。 |

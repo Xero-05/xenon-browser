@@ -13,11 +13,12 @@ class FilePolicy;
 class ExtensionStore;
 class NativeUi {
  public:
-  enum class Section { clients, workspaces, passwords, extensions, developer };
-  NativeUi(Broker&,CefEngine&,Vault&,FilePolicy&,ExtensionStore&);
+  enum class Section { clients, workspaces, passwords, extensions, developer, activity, setup };
+  NativeUi(Broker&,CefEngine&,Vault&,FilePolicy&,ExtensionStore&,const std::wstring& pipe_name);
   ~NativeUi();
   void show();
   void show_updates();
+  void set_tab_callback(std::function<void(const std::string&)>);
   // The newer release found by a check (manual or automatic), or empty.
   std::string available_update() const;
   // Opens Controls on a section, selecting a workspace ID or account origin.

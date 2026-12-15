@@ -1,4 +1,5 @@
 #include "xenon/attention_queue.hpp"
+#include "xenon/agent_activity.hpp"
 #include <cassert>
 #include <cstdint>
 #include <iostream>
@@ -314,6 +315,32 @@ void test_tab_banner_mode() {
           "Malformed banner flags fail closed to BannerMode::none");
 }
 
+void test_agent_activity() {
+  const Json available{{"ownerSessionId","worker"},{"workspaceId","ws-2"},{"agentAvailable",true}};
+  std::map<std::string,Json> tabs{
+    {"human", {{"ownerSessionId","human"}}}, {"unowned", Json::object()},
+    {"review", make_tab(true,"review",true,true)}, {"help",make_tab(true,"help")},
+    {"held",make_tab(false,nullptr,false,false,true)}, {"idle",available}, {"busy",available},
+    {"paused",available}, {"changing",available}, {"offline",available}
+  };
+  tabs["paused"]["humanPaused"]=true;
+  tabs["paused"]["inputBusy"]=true;
+  tabs["busy"]["inputBusy"]=true;
+  tabs["changing"]["handoffPending"]=true;
+  tabs["offline"]["agentAvailable"]=false;
+  auto rows=agent_activity_rows(tabs);
+  require(rows.size()==8,"Only agent tabs, retained reviews and held tabs appear");
+  require(rows[0].tab_id=="held" && rows[0].status==AgentActivity::held &&
+          rows[1].tab_id=="help" && rows[1].status==AgentActivity::help &&
+          rows[2].tab_id=="review" && rows[2].status==AgentActivity::review,"Requests precede input status");
+  require(rows[3].status==AgentActivity::paused && rows[4].status==AgentActivity::transferring &&
+          rows[5].status==AgentActivity::unavailable,"Pause and handoff take priority over ordinary input");
+  require(rows[6].status==AgentActivity::working && rows[7].status==AgentActivity::idle &&
+          rows[7].workspace_id=="ws-2","Available idle and busy tabs are distinguishable");
+  tabs.clear();
+  require(rows[6].tab_id=="busy" && agent_activity_rows(tabs).empty(),"Menu selection stays bound to the original ID");
+}
+
 }  // namespace
 
 int main() {
@@ -324,6 +351,7 @@ int main() {
     test_queue_priority_sort_and_counts();
     test_next_attention_tab();
     test_tab_banner_mode();
+    test_agent_activity();
     std::cout << "Attention queue passed: kind parsing, fallback resolution, priority ordering, counts, cycling and banner modes\n";
     return 0;
   } catch (const std::exception& error) {

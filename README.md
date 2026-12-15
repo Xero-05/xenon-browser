@@ -11,7 +11,7 @@ Everyday Chromium browsing for you, a native control layer for MCP agents,<br>an
 [![Latest release](https://img.shields.io/github/v/release/Xero-05/xenon-browser?label=release&color=0f766e)](https://github.com/Xero-05/xenon-browser/releases/latest)
 [![Windows release build](https://github.com/Xero-05/xenon-browser/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/Xero-05/xenon-browser/actions/workflows/windows.yml)
 [![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4)](docs/GETTING_STARTED.md)
-[![27 MCP tools](https://img.shields.io/badge/MCP-27%20tools-6e56cf)](docs/MCP.md)
+[![28 MCP tools](https://img.shields.io/badge/MCP-28%20tools-6e56cf)](docs/MCP.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [**Download for Windows**](https://github.com/Xero-05/xenon-browser/releases/latest) · [Get started](docs/GETTING_STARTED.md) · [User guide](docs/USER_GUIDE.md) · [Agent guide](docs/AGENT_GUIDE.md) · [MCP reference](docs/MCP.md)
@@ -32,18 +32,19 @@ Everyday Chromium browsing for you, a native control layer for MCP agents,<br>an
 - **Secrets stay native.** Saved passwords live in an encrypted vault and are filled by native code; MCP never returns them. Agents cannot start passkey prompts, open other apps or share your screen.
 - **Bring your own model.** Xenon has no built-in LLM and needs no model API key. Your local stdio MCP host supplies the model.
 
-## What's new in 0.1.7
+## Coming in 0.1.15
 
-0.1.7 replaces the withdrawn 0.1.6 and is the first release with these changes since 0.1.5.
+- **Connect an agent.** Generate settings for JSON and TOML hosts. Try a first task in a separate workspace with read-only access selected by default.
+- **Live activity.** Find paused tabs, help requests and reviews across windows. See up to 20 recent operation outcomes in Controls.
+- **Incremental recovery.** Only changed operation records need to be saved before input. Read the [profile migration notes](docs/RELEASE-0.1.15.md#recovery-and-performance) before testing this development build.
 
-- **H.264 and AAC video, decoded by Windows.** MP4 video and streams play alongside WebM. Your graphics hardware decodes H.264 and Windows Media Foundation decodes AAC; Xenon contains no decoder of its own for either.
-- **Smoother video beside busy tabs.** Animated background tabs no longer stall the video you are watching, and covered tabs paint once per second unless an agent is working in them.
-- **Agents can ask for your help.** With the new `xenon_attention` tool, an agent stuck on a CAPTCHA, MFA or an approval can make its tab pulse orange and, if you allow it, show a Windows notification that opens the tab.
-- **A smarter address box.** Suggestions from your history and bookmarks with inline completion, your choice of search engine, and a site-information button for the certificate, cookies and site settings.
-- **Everyday essentials.** Full screen (**F11**), site icons on tabs, a bookmark manager with folders, searchable history, **Clear browsing data**, a Settings window, and bookmark and history import from Chrome, Edge and other Chromium browsers.
-- **Better with Windows.** Make Xenon your default browser, open `mailto:` and meeting links in their apps, and share your screen in video calls, each after a native prompt.
+## Recent improvements through 0.1.14
 
-Read the [0.1.7 notes](docs/RELEASE-0.1.7.md) or [all release notes](docs/RELEASE_NOTES.md).
+- **Smaller observations.** Compact mode removes repeated page text and unnecessary layout details. Agents can request just the changes since a recent observation.
+- **More reliable uploads.** Agents can activate short-lived upload menus and resolve a pending file chooser using a file you approved. Pages still use the usual Windows picker when you click.
+- **Easier collaboration.** The Attention queue separates requests for help from finished work. Use **Hold while I work** and **Done — resume agent** to decide when an agent may continue.
+
+Read the [0.1.15 notes](docs/RELEASE-0.1.15.md) or [all release notes](docs/RELEASE_NOTES.md).
 
 ## Screenshots
 
@@ -98,7 +99,7 @@ Prefer a portable copy? Verify the ZIP's checksum, extract the **whole archive**
 
 ## MCP tools
 
-Xenon exposes **27 tools** through a strict TypeScript MCP stdio adapter. Replies include structured JSON and JSON text, and screenshots also include MCP image content. The [agent guide](docs/AGENT_GUIDE.md) has copyable host instructions, and the [MCP reference](docs/MCP.md) covers parameters, evidence and errors.
+Xenon exposes **28 tools** through a strict TypeScript MCP stdio adapter. Replies include structured JSON and JSON text, and screenshots also include MCP image content. The [agent guide](docs/AGENT_GUIDE.md) has copyable host instructions, and the [MCP reference](docs/MCP.md) covers parameters, evidence and errors.
 
 | Tools | Purpose |
 | --- | --- |
@@ -106,12 +107,13 @@ Xenon exposes **27 tools** through a strict TypeScript MCP stdio adapter. Replie
 | `xenon_workspaces` | List workspaces already granted to the paired client. |
 | `xenon_tabs`, `xenon_tab_create`, `xenon_tab_close` | List, open and close scoped tabs. |
 | `xenon_control_status`, `xenon_control` | Inspect ownership; acquire, release or hand off control using its current generation. |
+| `xenon_wait_ready` | Wait for a human pause or help request to end. Obtain fresh evidence after the wait. |
 | `xenon_activity` | Read trusted human-activity and pause metadata without typed values or page text. Supporting hosts can also subscribe to `xenon://control/activity`. |
 | `xenon_attention` | Ask the person to come to a tab you own: its border pulses orange, and an opt-in Windows notification opens it. Clear the request when done. |
 | `xenon_observe`, `xenon_screenshot` | Get bounded viewport evidence and page-only images, with document identity and freshness checks. |
 | `xenon_inspect` | Capture rendered nodes, a permitted page screenshot and control status under one `observationId`. Evidence that changes during capture is withheld; this is a validated capture interval, not an atomic snapshot. |
 | `xenon_navigate`, `xenon_interact`, `xenon_wait`, `xenon_dialog` | Navigate, perform finite gestures, wait for rendered text, and answer agent-controlled JavaScript dialogs. Native security prompts stay with the human. |
-| `xenon_batch` | Run up to 16 observed fill/select/check/click actions in one call, with guarded targets and per-step outcomes. |
+| `xenon_batch` | Run up to 16 fill, select, check, click, hover, key or scroll steps in one call, with guarded targets and per-step outcomes. |
 | `xenon_accounts`, `xenon_login` | List granted account metadata and request protected sign-in without returning vault usernames or passwords. |
 | `xenon_folders`, `xenon_files`, `xenon_upload`, `xenon_downloads` | Find approved handles, select an authorized upload file, and inspect download metadata. |
 | `xenon_operation` | Inspect a retained mutation after a timeout or disconnection before deciding what to do next. |

@@ -1,7 +1,7 @@
 --- a/media/media_options.gni
 +++ b/media/media_options.gni
-@@ -34,6 +34,9 @@
- allow_oop_video_decoder = allow_hosting_oop_video_decoder
+@@ -22,6 +22,9 @@
+ enable_oop_video_decoder = is_chromeos && use_linux_video_acceleration
  
  declare_args() {
 +  # Xenon uses Windows decoders instead of bundled H.264/AAC implementations.

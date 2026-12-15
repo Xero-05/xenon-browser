@@ -1,6 +1,6 @@
 # Get started with Xenon
 
-This guide uses **0.1.7**, an unsigned Windows x64 release. New paired clients start read-only. See [release notes](RELEASE_NOTES.md).
+This guide covers the upcoming unsigned Windows x64 build **0.1.15**. Until it is published, use the [latest public release](https://github.com/Xero-05/xenon-browser/releases/latest) and its matching guide. New paired clients start read-only. See [release notes](RELEASE_NOTES.md).
 
 You need Windows 10 or 11 with a desktop session. Browsing needs no model account. Agent use additionally needs an MCP host that can launch a local stdio server; image support is needed for visual tasks.
 
@@ -8,17 +8,17 @@ The release includes the browser, its matching Chromium/CEF runtime, the MCP ada
 
 ## 1. Install Xenon
 
-Download these two assets from the [0.1.7 release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.7):
+Once available, download these two assets from the [0.1.15 release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.15):
 
-- `Xenon-0.1.7-windows-x64-setup-unsigned.exe`
-- `Xenon-0.1.7-windows-x64-setup-unsigned.exe.sha256`
+- `Xenon-0.1.15-windows-x64-setup-unsigned.exe`
+- `Xenon-0.1.15-windows-x64-setup-unsigned.exe.sha256`
 
 Use the release asset, rather than GitHub's automatically generated **Source code** archive. Source archives require a [build](BUILD.md).
 
 In PowerShell, change to the folder containing both downloaded files and verify the checksum:
 
 ```powershell
-$installer = '.\Xenon-0.1.7-windows-x64-setup-unsigned.exe'
+$installer = '.\Xenon-0.1.15-windows-x64-setup-unsigned.exe'
 $expected = (Get-Content -LiteralPath ($installer + '.sha256') -Raw).Trim().Split(' ')[0]
 $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
 if ($actual -ine $expected) { throw 'Checksum mismatch. Do not run this installer.' }
@@ -43,6 +43,8 @@ Once this release is installed, future releases can be downloaded through **Menu
 
 Open **Xenon Browser** from the Start menu, or run `Xenon.exe` in its installation folder. A fresh launch opens one blank tab in **Personal**. Use the address bar to visit a website. For a source build, run `build/app/Release/Xenon.exe`.
 
+If Windows cannot create the isolated desktop required by Xenon, try the default installation folder in a local Windows desktop session. Leave Windows security settings enabled. If the problem persists, ask your administrator about window station access.
+
 With a new, empty browser-data folder, Xenon first asks you to choose **English** or **简体中文**. The selected language applies when the browser opens, without a restart. A short introduction covers navigation, sidebar tabs, workspaces and agent controls. Choose **Next** to continue, **Previous** to go back, or **Skip tour** to start browsing. **Start browsing** opens the blank Personal tab; the final **GitHub documentation** link opens this guide in Xenon instead. Closing the introduction cancels startup so you can return to setup next time.
 
 Existing browser profiles keep their normal startup. Open **Menu → Help → Quick tour** to revisit the introduction, or **Menu → Help → GitHub documentation** to open the guide in a new Personal tab. Later language changes use **Menu → Language / 语言** and apply after restarting Xenon.
@@ -52,6 +54,14 @@ Press **Ctrl+Shift+X** while a Xenon browser window is active to open **Xenon Co
 Closing Controls hides it; it does not exit the browser. Use **Menu → Exit Xenon** to close the application. Starting Xenon again while it is running returns to that existing session. A new application launch starts blank; cookies and local storage remain, so revisiting a website may still find you signed in.
 
 ## 3. Pair your MCP host
+
+### Guided setup
+
+In **Xenon Controls → Connect an agent**, choose JSON or TOML to match your host settings. Copy the command and run it in PowerShell. Return to the wizard and verify that the host name matches your command. Keep **Read only** for observation or choose **Interact** for navigation and input. Choose **Approve pairing** only for your own request.
+
+The wizard grants access to one new workspace. Existing workspaces, uploads, downloads, saved passwords and automatic workspace creation stay unavailable. Merge the entry printed in PowerShell into your host settings and restart the host. Choose **Open blank tab in new workspace**, visit a public page and ask your agent to list granted workspaces, attach a worker to the new workspace, describe the visible page heading and retire the worker. You can skip the manual pairing steps below.
+
+### Manual pairing
 
 Keep Xenon open. For an installation in the default folder, run these commands in PowerShell:
 
@@ -69,6 +79,16 @@ In Controls' **Clients** section, select **My agent host** under **Pairing reque
 That file contains a pairing token. Keep it outside repositories, shared folders, messages and model prompts. The output file must not already exist. Pair separately, using another name and output path, for each independently trusted host.
 
 ## 4. Configure the host
+
+In 0.1.15, add `--format json` or `--format toml` to the pairing command to print a host configuration with the correct absolute paths. Pick JSON for a host that uses `mcpServers` or TOML for a host that uses `[mcp_servers.xenon]`. Merge the generated entry into your host settings. The adapter does not edit those settings.
+
+If already paired, keep Xenon open and run the following command in the installation directory. It checks the connection, reports worker usage and workspace access, and prints a fresh snippet. Omit `--format json` to run the check alone.
+
+```powershell
+.\runtime\node.exe .\adapter\dist\src\cli.js check --config "$env:LOCALAPPDATA\Xenon-agent.json" --format json
+```
+
+The snippet contains the pairing file path. The token stays in the private file. A successful connection check leaves grants and open tabs unchanged. For an observation-only trial, share a dedicated workspace read-only, open a page there and ask the agent to describe the visible heading.
 
 Add Xenon as a local stdio MCP server in your host. Setting names vary by host; a common configuration looks like this:
 
@@ -107,7 +127,7 @@ The expected tool sequence is:
 3. `xenon_observe` supplies current rendered evidence; subsequent actions use the returned handles.
 4. `xenon_worker_retire` retires a finished worker while preserving its tab and workspace.
 
-Controls shows the workspace, worker and tab. To reuse an existing human website session, select the paired client in Clients, then the workspace in Workspaces and choose **Share read-only**. Configure that workspace to permit interaction when needed; its effective access is still bounded by the client's policy. Give the agent the authorized workspace ID to use. Sharing includes the website sessions already present there.
+Controls shows the workspace, worker and tab. Keep the workspace ID for later tasks. Creating a new workspace for every task uses up the default quota of four even if you retire every worker. To reuse an existing human website session, select the paired client in Clients, then the workspace in Workspaces and choose **Share read-only**. Configure that workspace to permit interaction when needed; its effective access is still bounded by the client's policy. Give the agent the authorized workspace ID to use. Sharing includes the website sessions already present there.
 
 Try typing in an agent-owned page. The owner stays the same, but its actions pause while you interact and for about two seconds afterward. To keep control indefinitely, select the tab and click **Take ownership**; use **Give to agent** when ready.
 

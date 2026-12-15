@@ -161,7 +161,7 @@ async function startFixtures() {
         'file.onchange=async()=>{event({type:"change",files:[...file.files].map(v=>v.name)});if(!file.files[0])return;const data=new FormData();data.append("file",file.files[0]);const value=await(await fetch("/upload?case="+caseId,{method:"POST",body:data})).json();document.querySelector("#status").textContent=value.passed?"Upload verified":"Upload rejected"};' +
         '</script>'); return;
     }
-    if (mode === 'chooser-multi-action') {
+    if (mode === 'chooser-multi-action' || mode === 'chooser-delayed') {
       response.end('<!doctype html><meta charset="utf-8"><title>Chooser multi action ' + caseId + '</title>' +
         '<style>body{background:white;color:#152235;font:18px system-ui;margin:20px}button{font:inherit;margin:10px;padding:10px;color:#152235;background:white}[hidden]{display:none!important}</style>' +
         '<h1>Upload entry fixture ready</h1>' +
@@ -171,7 +171,7 @@ async function startFixtures() {
         '<p id="otherStatus">Other:0</p><p id="status">No file transferred</p><script>' +
         'const caseId=' + JSON.stringify(caseId) + ',file=document.querySelector("#file"),trigger=document.querySelector("#trigger"),other=document.querySelector("#other");' +
         'let otherCount=0;function event(v){return fetch("/event?case="+caseId,{method:"POST",body:JSON.stringify(v)})}event({type:"opened"});' +
-        'trigger.onclick=e=>{event({type:"click",trusted:e.isTrusted});file.click()};' +
+        'trigger.onclick=e=>{event({type:"click",trusted:e.isTrusted});' + (mode === 'chooser-delayed' ? 'setTimeout(()=>file.click(), 85)' : 'file.click()') + '};' +
         'other.onclick=()=>{otherCount++;document.querySelector("#otherStatus").textContent="Other:"+otherCount;event({type:"other"})};' +
         'file.onchange=async()=>{event({type:"change",files:[...file.files].map(v=>v.name)});if(!file.files[0])return;const data=new FormData();data.append("file",file.files[0]);const value=await(await fetch("/upload?case="+caseId,{method:"POST",body:data})).json();document.querySelector("#status").textContent=value.passed?"Upload verified":"Upload rejected"};' +
         '</script>'); return;
@@ -683,6 +683,19 @@ try {
       assert.equal(afterStatus.pendingFileChooser, undefined);
       return { interceptedCoordinateDropzone: true, acceptFilters: clicked.fileChooser.acceptFilters, uploads: 1 };
     });
+    await check('Delayed picker stays scoped and can be canceled without selecting a file', async () => {
+      const tab = await open('chooser-late', 'chooser-delayed');
+      const { observation, node } = await target(tab, 'Open Upload Picker', 'BUTTON');
+      const clicked = await tool('interact', { ...mutation(tab), observationId: observation.observationId, action: 'click', elementRef: node.ref });
+      const pending = clicked.fileChooser ?? await until(async () => (await tool('control_status', scope(tab))).pendingFileChooser);
+      assert(pending?.chooserId);
+      const result = await tool('upload', { ...mutation(tab), chooserId: pending.chooserId, cancel: true });
+      assert.equal(result.status, 'canceled');
+      assert.equal((await tool('control_status', scope(tab))).pendingFileChooser, undefined);
+      assert.equal(fixtureStates.get('chooser-late').uploads, 0);
+      assert.equal(fixtureStates.get('chooser-late').changes, 0);
+    });
+
     await check('Element click and Enter key intercept file chooser and xenon_upload cancel=true dismisses cleanly', async () => {
       const tab = await open('chooser-cancel', 'chooser-multi-action');
       const { observation, node } = await target(tab, 'Open Upload Picker', 'BUTTON');
@@ -878,7 +891,7 @@ try {
   } catch (error) { results.push({ name: 'Source and binary stability', passed: false, error: error.message }); }
   const report = { run, capturedAt: new Date().toISOString(), binary, profile,
     applicationDllSha256, applicationDllSha256AtEnd, mode: baseline ? 'baseline_failure_reproduction' : 'acceptance', benchmark: benchmarkMetadata ?? null,
-    passed: results.length === (oracleObservation ? 7 : 7 + (baseline ? 0 : 20) + (benchmarkSource ? 1 : 0) + (benchmarkMatrix ? 3 : 0)) && results.every(result => result.passed), results };
+    passed: results.length === (oracleObservation ? 7 : 7 + (baseline ? 0 : 21) + (benchmarkSource ? 1 : 0) + (benchmarkMatrix ? 3 : 0)) && results.every(result => result.passed), results };
   await mkdir(resolve(root, 'out'), { recursive: true }); const reportPath = resolve(root, 'out', `${run}${baseline ? '-baseline' : ''}.json`);
   await writeFile(reportPath, JSON.stringify(report, null, 2)); console.log('Report: ' + reportPath); process.exitCode = report.passed ? 0 : 1;
 }

@@ -1,5 +1,8 @@
 #include "xenon/native_ui.hpp"
 #include "xenon/broker.hpp"
+#include "xenon/agent_activity.hpp"
+#include "xenon/agent_setup.hpp"
+#include "xenon/local_security.hpp"
 #include "xenon/cef_engine.hpp"
 #include "xenon/vault.hpp"
 #include "xenon/extension_store.hpp"
@@ -42,15 +45,17 @@ enum Id { Pairings=101,Approve,Deny,Clients,Workspaces,Share,Tabs,Take,Workers,G
           PageExtensions,ExtensionList,ExtensionLoad,ExtensionToggle,ExtensionRemove,ExtensionOptions,ExtensionPopup,CloseWorkspaceTabs,
           PageDeveloper,DeveloperToggle,DeveloperClear,DeveloperCommands,DeveloperDetails,DeveloperImage,
           UncertainClickToggle,UncertainClickFolder,UncertainClickClear,UncertainClickStatus,
-          AccountGroupToggle,SaveSensitive,ExtensionWebStore };
+          AccountGroupToggle,SaveSensitive,ExtensionWebStore,
+          PageActivity=200,ActivitySummary,ActivityTabs,ActivityVisit,ActivityManage,ActivityRecent,
+          PageSetup=210,SetupFormat,SetupAccess,SetupState,SetupCommand,SetupCopy,SetupApprove,SetupDeny,SetupRestart,SetupOpen };
 constexpr UINT LoginNotice=WM_APP+41;
 constexpr UINT DialogNotice=WM_APP+42;
 constexpr UINT RemovalNotice=WM_APP+43;
 constexpr UINT AutofillNotice=WM_APP+44;
 constexpr UINT StatusNotice=WM_APP+45;
 // Section buttons; Extensions was added after the original three.
-int page_button(int page){return page==4?PageDeveloper:page==3?PageExtensions:PageClients+page;}
-int button_page(int id){return id==PageDeveloper?4:id==PageExtensions?3:id>=PageClients&&id<=PagePasswords?id-PageClients:-1;}
+int page_button(int page){return page==6?PageSetup:page==5?PageActivity:page==4?PageDeveloper:page==3?PageExtensions:PageClients+page;}
+int button_page(int id){return id==PageSetup?6:id==PageActivity?5:id==PageDeveloper?4:id==PageExtensions?3:id>=PageClients&&id<=PagePasswords?id-PageClients:-1;}
 enum class TextTone : INT_PTR { normal=0, muted=1, heading=2, brand=3, brand_muted=4, status=5 };
 enum class ButtonTone : INT_PTR { normal=0, primary=1, caution=2 };
 constexpr wchar_t TextToneProperty[]=L"Xenon.TextTone";
@@ -909,6 +914,90 @@ struct NativeUi::Impl {
     int match=-1;for(size_t i=0;i<rows[id].size();++i){auto s=wide(render(rows[id][i]));SendMessageW(c,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(s.c_str()));if(str(rows[id][i],key)==old_id)match=static_cast<int>(i);}
     if(match<0&&!rows[id].empty())match=0;SendMessageW(c,LB_SETCURSEL,match,0);SendMessageW(c,WM_SETREDRAW,TRUE,0);InvalidateRect(c,nullptr,TRUE);
   }
+  std::function<void(const std::string&)> open_agent_tab;
+  std::wstring pipe_name;
+  bool setup_available{};
+  std::string setup_nonce, setup_request, setup_workspace;
+  void update_setup_command(){
+    wchar_t module[32768]{};
+    const auto count=GetModuleFileNameW(nullptr,module,32768);
+    const bool toml=SendMessageW(controls.at(SetupFormat),LB_GETCURSEL,0,0)==1;
+    std::wstring value;
+    try{
+      if(count&&count<32768)value=setup::command(std::filesystem::path(module).parent_path(),setup_nonce,toml);
+    }catch(const std::filesystem::filesystem_error&){}
+    if(!value.empty())value+=L" --pipe "+setup::quote(L"\\\\.\\pipe\\"+pipe_name);
+    setup_available=!value.empty();
+    SetWindowTextW(controls.at(SetupCommand),value.empty()?ui::tr(L"Adapter or Node runtime missing. Check your installation."):value.c_str());
+  }
+  void start_setup(){
+    setup_nonce=local_security::random_hex(6);
+    setup_request.clear();setup_workspace.clear();
+    SendMessageW(controls.at(SetupAccess),LB_SETCURSEL,0,0);
+    update_setup_command();
+  }
+  void refresh_setup(const Json& state){
+    if(setup_nonce.empty())start_setup();
+    const auto name="Xenon host "+setup_nonce;
+    const bool approved=!setup_workspace.empty();
+    setup_request=approved?"":setup::pending_request(state.at("pairings"),name);
+    const auto message=approved?ui::tr(L"Approved. Check PowerShell for the host entry."):
+      setup_request.empty()?ui::tr(L"Waiting for the pairing command…"):ui::tr(L"Request received. Approve only if you ran the command.");
+    const auto line=wide(name)+L"   ·   "+message;
+    SetWindowTextW(controls.at(SetupState),line.c_str());
+    EnableWindow(controls.at(SetupApprove),!setup_request.empty());
+    EnableWindow(controls.at(SetupDeny),!setup_request.empty());
+    EnableWindow(controls.at(SetupAccess),!approved);
+    EnableWindow(controls.at(SetupFormat),!approved&&setup_request.empty());
+    EnableWindow(controls.at(SetupCopy),!approved&&setup_available&&setup_request.empty());
+    EnableWindow(controls.at(SetupOpen),approved);
+  }
+  void setup_action(int id){
+    if(id==SetupRestart){start_setup();return;}
+    if(id==SetupCopy){
+      auto edit=controls.at(SetupCommand);
+      SendMessageW(edit,EM_SETSEL,0,-1);SendMessageW(edit,WM_COPY,0,0);
+      SetFocus(edit);return;
+    }
+    if(id==SetupDeny){broker.deny_pairing(setup_request);return;}
+    if(id==SetupApprove&&!setup_request.empty()){
+      const bool interact=SendMessageW(controls.at(SetupAccess),LB_GETCURSEL,0,0)==1;
+      setup_workspace=broker.approve_setup(setup_request,"Xenon host "+setup_nonce,interact);
+      if(setup_workspace.empty())status(ui::tr(L"Could not save approval. Check the pairing request and try again."));
+    }
+    if(id==SetupOpen&&!setup_workspace.empty())
+      broker.open_human_tab(setup_workspace,"about:blank",status_reply(ui::tr(L"Open a non-sensitive page in the new workspace.")));
+  }
+  void refresh_activity(const Json& state,const std::map<std::string,std::string>& workers,
+                        const std::map<std::string,std::string>& workspaces){
+    std::map<std::string,Json> tabs;
+    for(const auto& tab:state.at("tabs"))tabs.emplace(str(tab,"tabId"),tab);
+    Json current=Json::array();
+    for(const auto& row:agent_activity_rows(tabs)){
+      const auto& tab=tabs.at(row.tab_id);
+      auto worker=str(tab,"attentionSessionId");
+      if(worker.empty())worker=str(tab,"ownerSessionId");
+      const auto agent=workers.contains(worker)?workers.at(worker):ui::tr8("Agent unavailable");
+      std::string line="["+utf8(activity_label(row.status))+"]  "+compact(agent,45)+"  ·  "+compact(str(tab,"workspaceDisplay"),45);
+      if(!tab.value("protected",false)&&!str(tab,"title").empty())line+="  ·  "+compact(str(tab,"title"),60);
+      current.push_back({{"tabId",row.tab_id},{"workspaceId",row.workspace_id},{"line",line}});
+    }
+    list(ActivityTabs,current,"tabId",[](const auto& row){return str(row,"line");});
+    for(int id:{ActivityVisit,ActivityManage})EnableWindow(controls.at(id),!current.empty());
+    SetWindowTextW(controls.at(ActivitySummary),current.empty()?ui::tr(L"No agent tabs"):ui::tr(L"Agent tabs across windows"));
+    Json actions=Json::array();
+    for(const auto& action:broker.recent_activity()){
+      const auto worker=str(action,"agentSessionId"),ws=str(action,"workspaceId");
+      const auto outcome=str(action,"state");
+      const auto label=outcome=="completed"?ui::tr8("Completed"):outcome=="cancelled"?ui::tr8("Canceled"):
+        outcome=="outcome_unknown"?ui::tr8("Outcome unknown"):ui::tr8("Failed");
+      const auto line="#"+str(action,"sequence")+"   "+str(action,"method")+"  ·  "+label+"  ·  "+
+        (workers.contains(worker)?compact(workers.at(worker),40):ui::tr8("Agent unavailable"))+"  ·  "+
+        (workspaces.contains(ws)?compact(workspaces.at(ws),40):ui::tr8("Workspace"));
+      actions.push_back({{"sequence",str(action,"sequence")},{"line",line}});
+    }
+    list(ActivityRecent,actions,"sequence",[](const auto& row){return str(row,"line");});
+  }
   void refresh(){
     try {
       if(page==4)refresh_developer();
@@ -920,6 +1009,8 @@ struct NativeUi::Impl {
       }
       for(auto& tab:s["tabs"]){auto owner=str(tab,"ownerSessionId");tab["ownerDisplay"]=owner=="human"?ui::tr8("You"):owner.empty()?ui::tr8("No owner"):worker_names.contains(owner)?worker_names[owner]:ui::tr8("Agent ")+owner.substr(0,8);if(tab.value("humanPaused",false))tab["ownerDisplay"]=tab["ownerDisplay"].get<std::string>()+ui::tr8(" (paused for you)");tab["workspaceDisplay"]=workspace_names[str(tab,"workspaceId")];}
       for(const auto& cached:engine.native_tabs())for(auto& tab:s["tabs"])if(str(tab,"tabId")==str(cached,"tabId"))tab["title"]=ui::tab_title(str(cached,"title"),str(cached,"url"));
+      if(page==5)refresh_activity(s,worker_names,workspace_names);
+      if(page==6)refresh_setup(s);
       list(Pairings,s["pairings"],"requestId",[](auto& j){return str(j,"name");});
       auto clients=s["clients"];
       for(auto pending:s.value("pendingRevocations",Json::array())){pending["revocationPending"]=true;clients.push_back(std::move(pending));}
@@ -1177,7 +1268,7 @@ struct NativeUi::Impl {
   }
   void show_section(int target,const std::string& select){
     if(target==3&&select!="legacy"){engine.open_extensions_manager("native-default","chrome://extensions/",status_reply(ui::tr(L"Extension manager opened.")));return;}
-    page=std::clamp(target,0,4);layout_main();refresh();
+    page=std::clamp(target,0,6);layout_main();refresh();
     if(page==1&&!select.empty())for(size_t n=0;n<rows[Workspaces].size();++n)if(str(rows[Workspaces][n],"workspaceId")==select){SendMessageW(controls.at(Workspaces),LB_SETCURSEL,n,0);refresh();break;}
     if(page==2&&!select.empty())for(size_t n=0;n<rows[Accounts].size();++n)if(str(rows[Accounts][n],"origin")==select){SendMessageW(controls.at(Accounts),LB_SETCURSEL,n,0);refresh();break;}
     apply_theme();ShowWindow(window,SW_SHOWNORMAL);SetForegroundWindow(window);
@@ -1185,6 +1276,9 @@ struct NativeUi::Impl {
   void command(int id){
     try {
       if(button_page(id)>=0){if(button_page(id)==3){show_section(3,{});return;}page=button_page(id);layout_main();}
+      else if(id==ActivityVisit&&open_agent_tab)open_agent_tab(str(selected(ActivityTabs),"tabId"));
+      else if(id==ActivityManage){show_section(1,str(selected(ActivityTabs),"workspaceId"));return;}
+      else if(id>=SetupCopy&&id<=SetupOpen)setup_action(id);
       else if(id==DeveloperToggle){broker.set_developer_mode(!broker.developer_trace().value("enabled",false));refresh_developer();}
       else if(id==DeveloperClear){broker.clear_developer_trace();refresh_developer();}
       else if(id==UncertainClickToggle){engine.set_uncertain_click_collection(!engine.uncertain_click_log_status().value("enabled",false));refresh_developer();const auto log=engine.uncertain_click_log_status();status(log.value("error",std::string{}).empty()?ui::tr(L"Local agent-click diagnostics only. No URLs, text, values or images. Collection is off after restart."):wide(log.value("error",std::string{})));}
@@ -1282,7 +1376,7 @@ struct NativeUi::Impl {
       else if(button_page(id)>=0)MoveWindow(entry.control,d(20),d(102+button_page(id)*52),d(176),d(40),TRUE);
       else MoveWindow(entry.control,left+MulDiv(r.left-24,width,912),body_top+MulDiv(r.top-116,height,553),MulDiv(r.right-r.left,width,912),MulDiv(r.bottom-r.top,height,553),TRUE);
       ShowWindow(entry.control,entry.page<0||entry.page==page?SW_SHOW:SW_HIDE);if(button_page(id)>=0)InvalidateRect(entry.control,nullptr,TRUE);}
-    SetWindowTextW(controls.at(SectionTitle),page==0?ui::tr(L"Clients"):page==1?ui::tr(L"Workspaces"):page==2?ui::tr(L"Passwords"):page==3?ui::tr(L"Extensions"):ui::tr(L"Developer mode"));InvalidateRect(window,nullptr,TRUE);}
+    SetWindowTextW(controls.at(SectionTitle),page==0?ui::tr(L"Clients"):page==1?ui::tr(L"Workspaces"):page==2?ui::tr(L"Passwords"):page==3?ui::tr(L"Extensions"):page==5?ui::tr(L"Agent activity"):page==6?ui::tr(L"Connect an agent"):ui::tr(L"Developer mode"));InvalidateRect(window,nullptr,TRUE);}
   void apply_theme(){ui::icons(window);for(const auto& entry:placements)ui::control_theme(entry.control);const auto colors=ui::palette();applied_palette=colors;for(int id:{static_cast<int>(Tabs),static_cast<int>(ExtensionList)}){auto table=controls.at(id);ListView_SetBkColor(table,colors.canvas);ListView_SetTextBkColor(table,colors.canvas);ListView_SetTextColor(table,colors.ink);}InvalidateRect(window,nullptr,TRUE);
     for(const auto& [prompt,layout]:prompt_layouts){ui::icons(prompt);for(const auto& [child,bounds]:layout.children)ui::control_theme(child);InvalidateRect(prompt,nullptr,TRUE);}
     for(auto& config:configurations)if(config->window){ui::icons(config->window);ListView_SetBkColor(config->resources,colors.canvas);ListView_SetTextBkColor(config->resources,colors.canvas);ListView_SetTextColor(config->resources,colors.ink);InvalidateRect(config->window,nullptr,TRUE);}}
@@ -1291,7 +1385,9 @@ struct NativeUi::Impl {
     text_style(add(Brand,L"STATIC",L"Xenon",24,17,168,34),TextTone::normal,brand_font);text_style(add(SectionTitle,L"STATIC",ui::tr(L"Clients"),232,36,500,36),TextTone::normal,brand_font);button(CheckUpdates,ui::tr(L"Check for updates"),770,20,166);
     button(PageClients,ui::tr(L"Clients"),24,68,150);button(PageWorkspaces,ui::tr(L"Workspaces"),186,68,150);button(PagePasswords,ui::tr(L"Passwords"),348,68,150);button(PageExtensions,ui::tr(L"Extensions"),510,68,150);
     button(PageDeveloper,ui::tr(L"Developer mode"),672,68,150);
-    for(int id:{PageClients,PageWorkspaces,PagePasswords,PageExtensions,PageDeveloper})SetPropW(controls.at(id),L"XenonConnected",reinterpret_cast<HANDLE>(1));
+    button(PageActivity,ui::tr(L"Agent activity"),24,68,150);
+    button(PageSetup,ui::tr(L"Connect an agent"),24,68,150);
+    for(int id:{PageClients,PageWorkspaces,PagePasswords,PageExtensions,PageDeveloper,PageActivity,PageSetup})SetPropW(controls.at(id),L"XenonConnected",reinterpret_cast<HANDLE>(1));
     building_page=0;
     label(ui::tr(L"Pairing requests"),24,118,500,TextTone::heading);label(ui::tr(L"Approve only clients you recognize."),24,146,870,TextTone::muted);
     add(Pairings,L"LISTBOX",L"",24,177,912,110,WS_BORDER|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP);button(Approve,ui::tr(L"Approve"),24,301);button(Deny,ui::tr(L"Deny"),161,301);
@@ -1331,6 +1427,33 @@ struct NativeUi::Impl {
     button(ExtensionOptions,ui::tr(L"Open options"),470,456,160);button(ExtensionPopup,ui::tr(L"Open popup page"),642,456,180);
     button(ExtensionWebStore,ui::tr(L"Install from Chrome Web Store link…"),24,504,380,ButtonTone::primary);
     text_style(add(0,L"STATIC",ui::tr(L"Manifest V3 only. Review permissions before installing. Changes apply after restart; automatic extension updates and toolbar popups are not available."),24,550,912,48),TextTone::muted,small_font);
+    building_page=5;
+    text_style(add(ActivitySummary,L"STATIC",L"",24,118,912,26),TextTone::heading,heading_font);
+    add(ActivityTabs,L"LISTBOX",L"",24,151,912,170,WS_BORDER|WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY);
+    button(ActivityVisit,ui::tr(L"Go to tab"),24,333,152,ButtonTone::primary);
+    button(ActivityManage,ui::tr(L"Manage workspace"),188,333,215);
+    label(ui::tr(L"Recent operations"),24,385,900,TextTone::heading);
+    label(ui::tr(L"Last 20 results in this session. A completed command does not confirm website success."),24,412,910,TextTone::muted);
+    add(ActivityRecent,L"LISTBOX",L"",24,440,912,162,WS_BORDER|WS_TABSTOP|WS_VSCROLL);
+    building_page=6;
+    label(ui::tr(L"1   Choose your host settings and run the command in PowerShell"),24,118,910,TextTone::heading);
+    auto formats=add(SetupFormat,L"LISTBOX",L"",24,150,270,60,WS_BORDER|WS_TABSTOP|LBS_NOTIFY);
+    for(auto item:{L"JSON    (mcpServers)",L"TOML   (mcp_servers)"})SendMessageW(formats,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+    SendMessageW(formats,LB_SETCURSEL,0,0);
+    add(SetupCommand,L"EDIT",L"",307,150,629,89,WS_BORDER|WS_TABSTOP|ES_READONLY|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL);
+    button(SetupCopy,ui::tr(L"Copy command"),24,216,270);
+    label(ui::tr(L"2   Approve access to one new workspace"),24,266,910,TextTone::heading);
+    auto presets=add(SetupAccess,L"LISTBOX",L"",24,298,912,58,WS_BORDER|WS_TABSTOP|LBS_NOTIFY);
+    for(auto item:{ui::tr(L"Read only   ·   Observe pages you open"),ui::tr(L"Interact   ·   Also allow navigation, clicks and typing")})
+      SendMessageW(presets,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+    label(ui::tr(L"Both options exclude existing workspaces, saved passwords, uploads and downloads."),24,361,910,TextTone::muted);
+    text_style(add(SetupState,L"STATIC",L"",24,387,912,25,SS_NOPREFIX),TextTone::normal,font);
+    button(SetupApprove,ui::tr(L"Approve pairing"),24,418,180,ButtonTone::primary);
+    button(SetupDeny,ui::tr(L"Deny"),216,418,116);
+    button(SetupRestart,ui::tr(L"Start over"),756,418,180);
+    label(ui::tr(L"3   Add Xenon to your host and try a task"),24,469,910,TextTone::heading);
+    text_style(add(0,L"STATIC",ui::tr(L"Merge the entry printed in PowerShell into your host settings and restart the host. Open a public page in the new workspace, then ask your agent to list granted workspaces and describe the heading on that tab."),24,500,905,59),TextTone::normal,font);
+    button(SetupOpen,ui::tr(L"Open blank tab in new workspace"),24,568,345);
     building_page=-1;text_style(add(Status,L"STATIC",ui::tr(L"Choose a section to manage clients, workspaces or saved passwords."),24,635,912,34),TextTone::status,small_font);SetTimer(window,1,750,nullptr);WTSRegisterSessionNotification(window,NOTIFY_FOR_THIS_SESSION);refresh();apply_theme();layout_main();
   }
   static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){try{return dispatch_proc(h,msg,wp,lp);}catch(...){return msg==WM_NCCREATE?FALSE:msg==WM_CREATE?-1:0;}}
@@ -1341,7 +1464,9 @@ struct NativeUi::Impl {
     LRESULT painted{};if(self->theme_message(h,msg,wp,lp,painted))return painted;
     switch(msg){
       case WM_CREATE:self->build();return 0;
-      case WM_COMMAND:if(HIWORD(wp)==LBN_DBLCLK&&LOWORD(wp)==Workspaces)self->show_configuration(true);else if(HIWORD(wp)==LBN_SELCHANGE)self->refresh();else if(HIWORD(wp)==BN_CLICKED)self->command(LOWORD(wp));return 0;
+      case WM_COMMAND:if(HIWORD(wp)==LBN_DBLCLK&&LOWORD(wp)==ActivityTabs)self->command(ActivityVisit);
+        else if(HIWORD(wp)==LBN_SELCHANGE&&LOWORD(wp)==SetupFormat){self->update_setup_command();self->refresh();}
+        else if(HIWORD(wp)==LBN_DBLCLK&&LOWORD(wp)==Workspaces)self->show_configuration(true);else if(HIWORD(wp)==LBN_SELCHANGE)self->refresh();else if(HIWORD(wp)==BN_CLICKED)self->command(LOWORD(wp));return 0;
       case WM_SIZE:self->layout_main();return 0;
       case WM_DRAWITEM:{auto item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);if(item&&item->CtlID==DeveloperImage){self->draw_developer_image(*item);return TRUE;}return DefWindowProcW(h,msg,wp,lp);}
       case WM_SETTINGCHANGE:case WM_THEMECHANGED:self->apply_theme();return 0;
@@ -1365,7 +1490,8 @@ struct NativeUi::Impl {
     }
   }
 };
-NativeUi::NativeUi(Broker& b,CefEngine& e,Vault& v,FilePolicy& f,ExtensionStore& x):impl_(std::make_unique<Impl>(b,e,v,f,x)){
+NativeUi::NativeUi(Broker& b,CefEngine& e,Vault& v,FilePolicy& f,ExtensionStore& x,const std::wstring& pipe):impl_(std::make_unique<Impl>(b,e,v,f,x)){
+  impl_->pipe_name=pipe;
   INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&common);
   WNDCLASSW wc{};wc.lpfnWndProc=Impl::proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"XenonControlCenter";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);
   CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,ui::tr(L"Xenon Controls"),WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,ui::dip(GetDesktopWindow(),1220),ui::dip(GetDesktopWindow(),810),nullptr,nullptr,wc.hInstance,impl_.get());
@@ -1386,6 +1512,7 @@ NativeUi::~NativeUi(){
   for(auto brush:{impl_->canvas_brush,impl_->surface_brush,impl_->navy_brush})if(brush)DeleteObject(brush);
 }
 void NativeUi::show(){impl_->apply_theme();impl_->refresh();ShowWindow(impl_->window,SW_SHOWNORMAL);SetForegroundWindow(impl_->window);}
+void NativeUi::set_tab_callback(std::function<void(const std::string&)> callback){impl_->open_agent_tab=std::move(callback);}
 void NativeUi::show_updates(){impl_->show_updates();}
 std::string NativeUi::available_update() const {return impl_->available_update();}
 void NativeUi::show_section(Section section,const std::string& select){impl_->show_section(static_cast<int>(section),select);}

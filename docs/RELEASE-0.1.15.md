@@ -1,0 +1,21 @@
+# Xenon 0.1.15 candidate
+
+This is an unreleased Windows x64 development build. Follow the [implementation plan](IMPLEMENTATION_PLAN.md) for remaining release checks.
+
+## Working with agents
+
+- In **Xenon Controls → Connect an agent**, choose the host format, run the displayed PowerShell command and approve the matching request. Xenon creates a separate workspace. Read-only access is selected initially. The optional interaction preset adds navigation and input. Neither preset shares other workspaces, files or saved accounts.
+- In **Menu → Agent activity**, jump to a tab or open the live panel. The panel refreshes automatically and shows the most recent 20 operation outcomes in this browser session. A completed action does not establish that a website accepted it.
+- The adapter can print JSON or TOML host entries and check an existing pairing. The scoped tab helper now supports readiness waits and relative file paths.
+
+## Recovery and performance
+
+The browser records changed operation metadata in SQLite with durable commits before dispatch. It retains the newest 4,096 records in admission order, with active records protected from eviction. It still treats unresolved actions as uncertain after restart.
+
+**Profile compatibility.** On first launch, version 1 and 2 broker files migrate to version 3. Older Xenon releases cannot read version 3. Before trying a development build, close Xenon and use a separate profile or back up the complete profile. Keep the settings file, operation database and SQLite sidecars together. Never restore a single older file over a running profile.
+
+If Windows denies the window station needed for sandboxed startup, Xenon now explains how to retry from a local installation and exits before initializing the profile.
+
+## Engine and validation
+
+The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. A media-enabled release requires a clean source build and its own runtime, media, extension, installer and update checks. See [build instructions](BUILD.md) and [test selection](TESTING.md).
