@@ -1,5 +1,9 @@
 # Validation
 
+## Installed upgrade on a clean Windows runner
+
+For 0.1.15, dispatch **Windows release** with `test_upgrade` enabled. The [hosted upgrade check](../tests/hosted-upgrade.ps1) requires a fresh GitHub-hosted Windows VM. It checks the pinned published 0.1.14 installer, starts and closes the installed browser, upgrades in place with the CI-built installer and checks registration, installed file hashes, startup and synthetic profile retention. It reports leftover files from the previous manifest. The runner is discarded after testing. This uses the stock CI engine. The separate media build still needs its own package checks.
+
 ## 0.1.14 release validation
 
 The 0.1.14 source is merged PR #72 (`cb519b6`) plus release version and documentation updates. It reuses the exact audited Windows-decoder distribution from 0.1.9, 0.1.10, 0.1.11, 0.1.12 and 0.1.13 (`libcef.dll` `c997b65a…`); the engine source was not rebuilt or re-audited.

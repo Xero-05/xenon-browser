@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_upgrade:
+        description: 'Upgrade the published 0.1.14 installation on the disposable Windows runner'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -133,6 +138,13 @@ jobs:
             out/*results.json
             out/*tests.xml
           if-no-files-found: error
+      - name: Verify installed upgrade on a clean Windows runner
+        if: github.event_name == 'workflow_dispatch' && inputs.test_upgrade && runner.environment == 'github-hosted'
+        env:
+          XENON_UPGRADE_RUNNER: ${{ runner.environment }}
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./tests/hosted-upgrade.ps1
       - name: Smoke test the extracted release archive
         id: package-smoke
         shell: pwsh
