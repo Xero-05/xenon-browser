@@ -103,6 +103,10 @@ The first hosted Windows build passed all 29 native tests but exposed a stale pa
 
 After the packaging correction, the hosted build passed archive verification, isolated installation, upgrade, profile preservation, uninstall, the offline updater check and extracted-package smoke tests. The functional suite counted two pointer entries on its hover target over the lifetime of the page. Its batch check now verifies the filled value at Enter, exactly one subsequent hover and a single submission in that order. The other 11 stock suites passed on that run.
 
+All 12 stock suites passed on the [corrected Windows run](https://github.com/Xero-05/xenon-browser/actions/runs/49432929499), including the ordered batch test. Linux passed as well. The run predates the renderer cleanup below.
+
+The 20-tab, 4-worker soak with a full journal was stopped after about 80 minutes to investigate memory growth. At the last five-minute sample it had verified 169,560 clicks. Renderer private memory rose from 757 to 822 MiB in a separate 30-minute comparison, while the main browser stayed near 200 MiB. Click target resolution was retaining DevTools object handles across actions. The follow-up gives each action a separate group and releases it in every affected target session after its callbacks drain. The revised benchmark tracks renderer and browser memory separately.
+
 ## Release checklist
 
 - [x] Review engine freshness and record the selected engine, recipe and outstanding update gaps. Follow [BUILD](BUILD.md#cef-security-maintenance).

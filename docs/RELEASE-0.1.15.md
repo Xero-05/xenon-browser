@@ -10,6 +10,8 @@ This is an unreleased Windows x64 development build. Follow the [implementation 
 
 ## Recovery and performance
 
+Repeated clicks now release temporary element references in each affected frame session once the last action callback finishes.
+
 The browser records changed operation metadata in SQLite with durable commits before dispatch. It retains the newest 4,096 records in admission order, with active records protected from eviction. It still treats unresolved actions as uncertain after restart.
 
 **Profile compatibility.** On first launch, version 1 and 2 broker files migrate to version 3. Older Xenon releases cannot read version 3. Before trying a development build, close Xenon and use a separate profile or back up the complete profile. Keep the settings file, operation database and SQLite sidecars together. Never restore a single older file over a running profile.

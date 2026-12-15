@@ -1,4 +1,5 @@
 #include "xenon/cef_engine.hpp"
+#include "xenon/action_objects.hpp"
 #include "xenon/form_fill.hpp"
 #include "xenon/focused_type.hpp"
 #include "xenon/cef_branding.hpp"
@@ -203,7 +204,12 @@ struct SensitiveJson {
 struct Element { int backend = 0; std::string session, name, role; uint64_t epoch = 0; std::string visible_name,frame,root_frame; bool diagnostic_uncertain=false;Json reported_bounds;bool rendered_text_only=false; };
 struct UncertainClickCandidate {int backend{};std::string frame,session;Json metadata;};
 struct FrameSession { std::string id, frame, parent; };
-struct ActionGuard { uint64_t epoch=0,human=0;std::function<bool()> permit;bool require_unprotected=false,native_auth=false; };
+struct ActionGuard {
+  uint64_t epoch=0,human=0;
+  std::function<bool()> permit;
+  bool require_unprotected=false,native_auth=false;
+  std::unique_ptr<ActionObjects> objects;
+};
 struct UploadTransaction {
   Element entry;
   std::shared_ptr<ActionGuard> guard;
@@ -1174,6 +1180,25 @@ class CefEngine::Impl : public std::enable_shared_from_this<CefEngine::Impl> {
         },e.session);
     },e.session);
   }
+  void resolve_action_node(const std::shared_ptr<Tab>& t,int backend,CdpReply callback,const std::string& session){
+    if(!current_action_||!action_valid(t)){
+      callback({{"error",{{"message","Action interrupted"},{"notDispatched",true}}}});return;
+    }
+    // Each pending callback holds the action guard. Drop the group's remote
+    // references only after the last callback, including timeout and cancel
+    // paths. Post cleanup outside the pending-message map's dispatch stack.
+    auto& objects=current_action_->objects;
+    if(!objects)objects=std::make_unique<ActionObjects>(
+      [owner=weak_from_this(),tab=std::weak_ptr<Tab>(t)](const std::string& target,const std::string& group){
+        later(0,[owner,tab,target,group]{
+          auto self=owner.lock();auto page=tab.lock();
+          if(!self||!page||page->closed)return;
+          ActionScope scope(*self,nullptr);
+          self->send(page,"Runtime.releaseObjectGroup",{{"objectGroup",group}},[](Json){},target);
+        });
+      });
+    send(t,"DOM.resolveNode",{{"backendNodeId",backend},{"objectGroup",objects->group(session)}},std::move(callback),session);
+  }
   void element(const std::shared_ptr<Tab>& t,const Json& p,Reply reply,
                std::function<void(Element,std::string)> fn) {
     const auto ref=field(p,"elementRef");
@@ -1184,7 +1209,7 @@ class CefEngine::Impl : public std::enable_shared_from_this<CefEngine::Impl> {
     const auto e=it->second;
     auto verified=[this,t,e,reply,fn=std::move(fn)]{
     rendered_element(t,e,reply,[this,t,e,reply,fn]{
-    send(t,"DOM.resolveNode",{{"backendNodeId",e.backend},{"objectGroup","xenon-action"}},
+    resolve_action_node(t,e.backend,
       [this,t,e,reply,fn=std::move(fn)](Json r) {
         if(!cdp_ok(r)||!r.contains("object")||!r["object"].contains("objectId")) {
           reply(stale_error("node_detached","The element is no longer available."));return;
@@ -2596,7 +2621,7 @@ void CefEngine::Impl::chooser_opened(const std::shared_ptr<Tab>& t,const Json& c
   tx->receiving=true;const int backend=chooser["backendNodeId"].get<int>();
   // Resolve exactly the input identified by Chromium's chooser event. Never
   // enumerate hidden inputs or infer one from a filename, selector or label.
-  send(t,"DOM.resolveNode",{{"backendNodeId",backend},{"objectGroup","xenon-action"}},[this,t,tx,backend](Json resolved){
+  resolve_action_node(t,backend,[this,t,tx,backend](Json resolved){
     if(t->upload!=tx||tx->finishing)return;
     const auto object=field(resolved.value("object",Json::object()),"objectId");
     if(!cdp_ok(resolved)||object.empty()){

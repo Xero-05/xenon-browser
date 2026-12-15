@@ -94,13 +94,20 @@ async function sampleMemory(pid, completedRounds) {
     'do { $children=@($rows | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids }); $ids+=@($children | ForEach-Object { $_.ProcessId }) } while ($children.Count)',
     '$owned=@($rows | Where-Object { $_.ProcessId -in $ids })',
     'if ($owned.Count -ne $ids.Count) { throw "Fixture process missing" }',
-    '[int64](($owned | Measure-Object PrivatePageCount -Sum).Sum)',
+    // Filter renderer PIDs in WMI. Never read or log browser command lines.
+    "$renderers=@(Get-CimInstance Win32_Process -Filter \"Name='Xenon.exe' AND CommandLine LIKE '%--type=renderer%'\" -Property ProcessId | ForEach-Object { $_.ProcessId })",
+    '$pages=@($owned | Where-Object { $_.ProcessId -in $renderers })',
+    '$browser=$owned | Where-Object { $_.ProcessId -eq $ids[0] }',
+    '[pscustomobject]@{ privateBytes=[int64](($owned | Measure-Object PrivatePageCount -Sum).Sum); browserBytes=[int64]$browser.PrivatePageCount; rendererBytes=[int64](($pages | Measure-Object PrivatePageCount -Sum).Sum); rendererCount=$pages.Count } | ConvertTo-Json -Compress',
   ].join('; ');
   const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command],
     { windowsHide: true, timeout: 30000 });
-  const privateBytes = Number(stdout.trim());
-  assert(Number.isSafeInteger(privateBytes) && privateBytes > 0, 'No browser memory sample');
-  report.memory.push({ completedRounds, privateBytes });
+  const { privateBytes, browserBytes, rendererBytes, rendererCount } = JSON.parse(stdout);
+  for (const n of [privateBytes, browserBytes, rendererBytes, rendererCount]) {
+    assert(Number.isSafeInteger(n) && n > 0, 'Incomplete browser memory sample');
+  }
+  assert(browserBytes + rendererBytes <= privateBytes);
+  report.memory.push({ completedRounds, privateBytes, browserBytes, rendererBytes, rendererCount });
 }
 let browser;
 try {
