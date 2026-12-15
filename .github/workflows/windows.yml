@@ -116,6 +116,13 @@ jobs:
         run: |
           $version = (Get-Content ./VERSION -Raw).Trim()
           ./scripts/build-installer.ps1 -Zip "./dist/Xenon-$version-windows-x64-unsigned.zip"
+      - name: Check native updater compatibility with the built installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content ./VERSION -Raw).Trim()
+          $previous = if ($version.Contains('-')) { '0.1.14-alpha.1' } else { '0.1.14' }
+          ./build/Release/updater_tests.exe --check-candidate "./dist/Xenon-$version-windows-x64-setup-unsigned.exe" $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate updater verification failed.' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: xenon-windows-x64-unsigned

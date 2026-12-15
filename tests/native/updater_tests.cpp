@@ -25,6 +25,28 @@ Json metadata(const std::string& version="0.1.0-alpha.10"){
   return {{"draft",false},{"prerelease",version.find('-')!=std::string::npos},{"tag_name","v"+version},
     {"assets",Json::array({{{"name","Xenon-"+version+"-windows-x64-setup-unsigned.exe"},{"state","uploaded"},{"digest","sha256:"+value.sha256},{"size",value.bytes},{"browser_download_url",value.url}}})}};
 }
+// Rehearse GitHub metadata with the installer and checksum produced by the
+// current build. Never start setup, contact GitHub or touch a browser profile.
+void check_candidate(const fs::path& installer,const std::string& previous){
+  const std::string version=XENON_VERSION;
+  const auto name="Xenon-"+version+"-windows-x64-setup-unsigned.exe";
+  require(installer.filename()==name,"Candidate installer filename does not match the built version");
+  auto sidecar=installer;
+  sidecar+=".sha256";
+  std::ifstream input(sidecar);
+  std::string checksum;
+  require(std::getline(input,checksum)&&checksum.size()==66+name.size()&&checksum.substr(64)=="  "+name&&
+          input.peek()==std::char_traits<char>::eof(),"Invalid installer checksum record");
+  auto candidate=metadata(version);
+  auto& asset=candidate["assets"][0];
+  asset["digest"]="sha256:"+checksum.substr(0,64);
+  asset["size"]=fs::file_size(installer);
+  const auto json=Json::array({candidate}).dump();
+  require(!detail::select_release_json(json,version),"Candidate offered itself as an update");
+  const auto selected=detail::select_release_json(json,previous);
+  require(selected&&selected->version==version,"Previous version cannot select the candidate");
+  detail::verify_installer_file(installer,*selected);
+}
 struct Scratch {
   fs::path parent=fs::absolute(fs::current_path()/".cache").lexically_normal();
   fs::path root=parent/("updater-tests-"+local_security::random_hex(8));
@@ -148,6 +170,11 @@ void staged_downloads(){
 }
 int main(int argc,char** argv){
   try{
+    if(argc>1&&std::string(argv[1])=="--check-candidate"){
+      require(argc==4,"Supply installer path and previous version");
+      check_candidate(argv[2],argv[3]);
+      std::cout<<"Candidate selected and verified using simulated metadata. No installer launched.\n";return 0;
+    }
     if(argc>1&&std::string(argv[1])=="--check-live"){
       const auto selected=check_for_update(argc>2?argv[2]:"0.1.0-alpha.9");
       std::cout<<(selected?"Available release: "+selected->version:"No eligible newer installer release")<<"\n";return 0;

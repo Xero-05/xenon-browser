@@ -97,6 +97,8 @@ These checks used stock `Xenon.dll` SHA-256 `e36cc8368cbe31ee23f40f340ba1ab6237b
 
 A synthetic version 2 profile retained pairing, workspace restrictions, exact account scope and the worker cap across migration and restart. The unfinished operation remained uncertain without being replayed. The focused broker and updater tests both passed.
 
+The native updater found no newer eligible release for 0.1.15. Starting from a simulated 0.1.13, it downloaded and verified the published 0.1.14 installer (206,631,063 bytes) in disposable storage without launching setup. Discovery of 0.1.15 itself requires publication.
+
 ## Release checklist
 
 - [x] Review engine freshness and record the selected engine, recipe and outstanding update gaps. Follow [BUILD](BUILD.md#cef-security-maintenance).
@@ -104,7 +106,7 @@ A synthetic version 2 profile retained pairing, workspace restrictions, exact ac
 - [ ] Resolve the copied-build startup failure on the project drive and verify both extraction locations on the final distribution.
 - [ ] Verify the runtime archive, extracted-package smoke test, binary-bound live suites, installer lifecycle and normal update path. Follow [TESTING](TESTING.md).
 - [x] Exercise pairing, interruption, ownership transfer and review with synthetic data on Windows. Record physical input and mixed-DPI coverage separately from fixture results.
-- [ ] Review [signing preparation](SIGNING.md). Coordinate publisher verification, timestamping, installer naming and updater compatibility before switching channels. Keep unsigned artifacts clearly labeled.
+- [x] Review [signing preparation](SIGNING.md). The current pipeline remains unsigned. Publisher verification, timestamping, installer naming and updater compatibility must be coordinated before switching channels.
 - [x] Update version metadata, both READMEs, guides, release notes and sanitized validation records together.
 
 ## Follow-up candidates

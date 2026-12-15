@@ -47,6 +47,7 @@ CI-built packages use the stock CEF distribution until `cef.engineArchive` in
 | Zod | 4.6.7 | [Zod](https://github.com/colinhacks/zod), [MIT license copy](third_party/licenses/ZOD-LICENSE.txt); copyright Colin McDonnell. |
 | TypeScript | 5.9.3 | [TypeScript](https://github.com/microsoft/TypeScript), Apache-2.0 with upstream third-party notices; build-only dependency. |
 | Inno Setup | 7.1.0 | [Inno Setup](https://jrsoftware.org/), copyright Jordan Russell and Martijn Laan; [license copy](installer/INNO-SETUP-LICENSE.txt). The pinned compiler builds the Windows setup executable, which includes Inno Setup's installer runtime and attribution. Runtime packages retain the license in `licenses/INNO-SETUP-LICENSE.txt`. |
+| cross-spawn | 7.1.2 | [MIT](https://github.com/moxystudio/node-cross-spawn/tree/v7.1.2). Development-only dependency of the MCP test client. The installed package includes the license. |
 | Node TypeScript declarations | `@types/node` 24.10.1; `undici-types` pinned in npm lockfile | MIT; development-only packages from [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) and [Undici](https://github.com/nodejs/undici). License files accompany the installed packages. |
 
 Production npm packages, their metadata and upstream license files are retained in the release's `node_modules/`. See `npm-dependencies.json` in the release for the exact runtime dependency inventory and `package-lock.json` for integrity digests. Test/development dependencies are not shipped in the runtime ZIP.
