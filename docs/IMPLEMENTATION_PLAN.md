@@ -124,7 +124,21 @@ Windows refused sandbox startup in the first test-only extension directory. Redi
 
 The [media validation record](test-results/0.1.15-media-validation.json) binds the local unsigned installer and ZIP to this build. The ZIP passed all 1,374 file checks and six smoke checks in a local directory. At the restricted location the extracted browser reported access denied, returned 1459 and left the test profile unchanged. All 15 live suites passed on the matching production binaries, including H.264/AAC, WebM and foreground/background frame pacing. The native updater selected the actual local installer from simulated release metadata for a 0.1.14 client and verified its checksum without launching setup.
 
-The isolated hosted installer tests use a synthetic payload. They do not establish a completed installation of the local media package. Physical UI, mixed DPI and clean-machine upgrade of an installed media build remain separate checks. The ZIP predates this final results entry. Keep these local artifacts separate from the stock CI artifacts.
+The initial hosted installer tests used a synthetic payload. The first local media package above has been superseded. Keep local media artifacts separate from the stock CI artifacts.
+
+## Accessibility event retention and installed upgrades on December 15, 2026
+
+The last half of the original eight-hour run showed about 483 additional private renderer bytes per verified click across 47 samples. A separate native allocation trace found a growing `ui::AXEvent` vector in Chromium's `AXObjectCacheImpl::AddEventToSerializationQueue`. Xenon kept a DevTools accessibility context open even between reads. Without a platform accessibility client, Chromium queued events for serialization without draining them. Xenon now releases its own inspector context on the same frame session after every full or partial tree reply. It still checks DOM backend identity, rendered evidence and actionability.
+
+The [paired measurements and revised media candidate](test-results/0.1.15-memory-validation.json) cover the fix in `399c4a3`. On a synthetic page that generates 2,048 extra button clicks per verified action, the same 242-action sample used 119.2 MiB of renderer private memory before the change and 62.3 MiB after. Both two-minute production runs verified every counter update and retained 4,096 operations. The separate instrumented trace no longer showed the growing event vector. Its forced garbage collection was diagnostic only. The eight-hour run has not been repeated on this build.
+
+The five-minute media comparison used four workers, 20 tabs, normal input and a full journal. It verified 11,420 actions at 38.02 clicks per second, with a 9.97 ms p95 queue time and a clean exit. Renderer private memory rose from 634.1 to 651.9 MiB across the final six samples. At five minutes the original stock run had reached 646.2 MiB and was still warming up. Engine, build load and sampling interval differed. This short run does not establish sustained memory stability.
+
+The local media ZIP passed 1,375 file checks, six extracted-package smoke checks and all 15 live suites on matching binaries. The 0.1.14 updater accepted the revised installer in the offline candidate check. The ZIP predates this results entry.
+
+The [first full hosted upgrade](https://github.com/Xero-05/xenon-browser/actions/runs/49569507775) retained synthetic settings but left two obsolete files in the stock installation. Setup now checks the published 0.1.14 file hashes and skips files supplied by the incoming package, modified files and links. The hosted check now fails if an old manifest entry remains outside the incoming payload.
+
+The [repeat upgrade on a fresh Windows runner](https://github.com/Xero-05/xenon-browser/actions/runs/49573370214) passed. The runner installed the pinned public 0.1.14 package and upgraded it in place with the stock 0.1.15 CI installer. Both versions passed file, registration, startup and normal-exit checks. Synthetic settings and a profile marker survived, and neither obsolete file remained. This covers installer behavior with the stock build. The exact local media installer has not been installed over an earlier version. Physical UI and mixed-DPI checks remain separate.
 
 ## Release checklist
 

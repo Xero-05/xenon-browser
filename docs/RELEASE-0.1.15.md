@@ -10,7 +10,7 @@ This is an unreleased Windows x64 development build. Follow the [implementation 
 
 ## Recovery and performance
 
-Repeated clicks now release temporary element references in each affected frame session once the last action callback finishes.
+Repeated clicks now release temporary element references in each affected frame session once the last action callback finishes. Xenon also releases its accessibility inspector after each tree read so Chromium stops accumulating events between observations.
 
 The browser records changed operation metadata in SQLite with durable commits before dispatch. It retains the newest 4,096 records in admission order, with active records protected from eviction. It still treats unresolved actions as uncertain after restart.
 
@@ -20,4 +20,4 @@ If Windows denies the window station needed for sandboxed startup, Xenon now exp
 
 ## Engine and validation
 
-The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. The [local media candidate](test-results/0.1.15-media-validation.json) passed packaged browser and playback checks. The unsigned installer was verified offline. The [stock endurance test](test-results/0.1.15-stock-soak.json) verified nearly one million clicks over eight hours and showed continued renderer memory growth. See [build instructions](BUILD.md) and [test selection](TESTING.md).
+The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. The [stock endurance test](test-results/0.1.15-stock-soak.json) verified nearly one million clicks over eight hours and exposed renderer memory growth. The [revised media candidate](test-results/0.1.15-memory-validation.json) passed packaged browser and playback checks and reduced memory use in a short, event-heavy comparison. The full eight-hour test predates this fix. The unsigned installer passed offline updater verification. See [build instructions](BUILD.md) and [test selection](TESTING.md).

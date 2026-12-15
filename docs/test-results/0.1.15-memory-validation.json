@@ -1,0 +1,153 @@
+{
+  "version": "0.1.15",
+  "date": "2026-12-15",
+  "sourceCommit": "399c4a3",
+  "engine": "Windows x64 CEF 158 media build",
+  "libcefSha256": "53e947944bcc1cde367cafbff07cf601e1d708d23c6332bd78c28265d2928483",
+  "stress": {
+    "command": "node tests/parallel-benchmark.mjs --temp-profile --workers 1 --tabs 1 --soak-minutes 2 --sample-seconds 15 --fixture-clicks 2048 --journal 4096",
+    "method": "One production browser per run with a disposable profile. Every verified action triggered 2,048 additional page-script clicks. The matched sample includes three renderers. Each run verified the counter, journal and clean exit. The regression uses the final half of each workload. A negative short-term slope does not imply continued savings.",
+    "before": {
+      "applicationSha256": "0ca421209d8a5324c967d8052d8c6567b512d41a7450f9bc6316bb45c827d5f1",
+      "verifiedActions": 254,
+      "pageScriptClicks": 520192,
+      "finalJournalSize": 4096,
+      "rendererBytesAt242Actions": 124964864,
+      "memoryTrend": {
+        "samples": 5,
+        "firstRound": 137,
+        "lastRound": 254,
+        "clicks": 117,
+        "rendererBytesPerClick": 186930,
+        "browserBytesPerClick": 6617
+      }
+    },
+    "after": {
+      "applicationSha256": "676d3fa532b6891a29561c015533a02f380cf24a77b3c651adf925ae9e96214f",
+      "verifiedActions": 253,
+      "pageScriptClicks": 518144,
+      "finalJournalSize": 4096,
+      "rendererBytesAt242Actions": 65306624,
+      "memoryTrend": {
+        "samples": 5,
+        "firstRound": 138,
+        "lastRound": 253,
+        "clicks": 115,
+        "rendererBytesPerClick": -22114,
+        "browserBytesPerClick": -15848
+      }
+    }
+  },
+  "diagnostic": {
+    "method": "Separate instrumented XenonAuthTest builds on a loopback page. After warmup, 32,768 click pairs targeted blank space, 32,768 targeted an inert button and 98,304 incremented a counter. Each final sample follows an idle interval and forced collection. No forced collection in production.",
+    "result": "The original native allocation profile contained an 8,597,500-byte ui::AXEvent vector in AXObjectCacheImpl::AddEventToSerializationQueue. No such allocation appeared in the repeat sample. This is one allocation within the total renderer growth.",
+    "limits": "Earlier diagnostic trials lost samples when spare renderers exited or timed out with an idle throttled tab. The final paired traces kept three renderers and used active-tab pacing.",
+    "before": {
+      "testDllSha256": "7e0cb99ad4d3a7a4266dc55fa7081a234de70523190d42dfd75ef16fded1a566",
+      "rendererBytesAtStart": 53338112,
+      "rendererBytesAtEnd": 120770560
+    },
+    "after": {
+      "testDllSha256": "e30b2191594de38142a7b569a6ae12b886690e76d2d9b816144c482b48db580f",
+      "rendererBytesAtStart": 53358592,
+      "rendererBytesAtEnd": 61071360
+    }
+  },
+  "candidate": {
+    "artifacts": {
+      "Xenon-0.1.15-windows-x64-unsigned.zip": {
+        "bytes": 247880257,
+        "sha256": "edb86858b1d895b1c295a9d6b9d5711715a5a373cfd8c080ba8270093049c4da"
+      },
+      "Xenon-0.1.15-windows-x64-setup-unsigned.exe": {
+        "bytes": 214329947,
+        "sha256": "896fd7f0f44bfb47b9fd63c2c27f5785a23acefdf5667b31b5c753b7536f5ac9"
+      }
+    },
+    "applicationSha256": "676d3fa532b6891a29561c015533a02f380cf24a77b3c651adf925ae9e96214f",
+    "verifiedPackageFiles": 1375,
+    "smokeChecks": 6,
+    "offlineUpdaterVerified": true,
+    "signed": false,
+    "published": false,
+    "liveSuites": [
+      "functional-improvements-integration",
+      "integration",
+      "batch-integration",
+      "visibility-integration",
+      "worker-lifecycle-integration",
+      "upload-entry-integration",
+      "upload-entry-integration --oracle-observation",
+      "scroll-container-integration",
+      "textarea-fallback-integration",
+      "persistence-integration",
+      "theme-integration",
+      "passkey-integration",
+      "media-integration --windows-codecs",
+      "media-integration",
+      "frame-pacing-integration"
+    ]
+  },
+  "parallel": {
+    "workers": 4,
+    "tabs": 20,
+    "soakMinutes": 5,
+    "sampleSeconds": 30,
+    "fixtureClicks": 0,
+    "verifiedClicks": 11420,
+    "clicksPerSecond": 38.02,
+    "queueMs": {
+      "p50": 6.31,
+      "p95": 9.97,
+      "max": 60.99
+    },
+    "finalJournalSize": 4096,
+    "memoryTrend": {
+      "samples": 6,
+      "firstRound": 298,
+      "lastRound": 571,
+      "clicks": 5460,
+      "rendererBytesPerClick": 2555,
+      "browserBytesPerClick": 343
+    },
+    "samples": [
+      {
+        "completedRounds": 298,
+        "rendererCount": 22,
+        "rendererBytes": 664940544,
+        "browserBytes": 168865792
+      },
+      {
+        "completedRounds": 358,
+        "rendererCount": 22,
+        "rendererBytes": 668073984,
+        "browserBytes": 169971712
+      },
+      {
+        "completedRounds": 418,
+        "rendererCount": 22,
+        "rendererBytes": 669384704,
+        "browserBytes": 170889216
+      },
+      {
+        "completedRounds": 477,
+        "rendererCount": 22,
+        "rendererBytes": 674828288,
+        "browserBytes": 170610688
+      },
+      {
+        "completedRounds": 536,
+        "rendererCount": 22,
+        "rendererBytes": 669970432,
+        "browserBytes": 170946560
+      },
+      {
+        "completedRounds": 571,
+        "rendererCount": 22,
+        "rendererBytes": 683593728,
+        "browserBytes": 170971136
+      }
+    ],
+    "note": "Short production run with normal input on the media engine. Memory was still rising in the five-minute window. The original stock test used a different engine and longer sampling interval. Compare steady-state slopes only after comparable warmup."
+  }
+}
