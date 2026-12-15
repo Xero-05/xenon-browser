@@ -12,12 +12,15 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs, promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/client';
+import { memoryTrend } from './fixtures/benchmark-memory.mjs';
 import { BenchmarkTransport } from './fixtures/benchmark-transport.mjs';
 import { writePrivateConfig } from '../adapter/dist/src/private-config.js';
 
 const { values } = parseArgs({ options: {
   workers: { type: 'string', default: '1' }, tabs: { type: 'string', default: '5' },
   'soak-minutes': { type: 'string', default: '0' },
+  'fixture-clicks': { type: 'string', default: '0' },
+  'sample-seconds': { type: 'string', default: '300' },
   'temp-profile': { type: 'boolean', default: false },
   rounds: { type: 'string', default: '5' }, journal: { type: 'string', default: '0' },
 } });
@@ -31,6 +34,8 @@ const tabs = integer('tabs', workers, Math.min(63, workers * 32));
 const rounds = integer('rounds', 1, 100);
 const journal = integer('journal', 0, 4096);
 const soakMinutes = integer('soak-minutes', 0, 480);
+const fixtureClicks = integer('fixture-clicks', 0, 4096);
+const sampleSeconds = integer('sample-seconds', 15, 300);
 assert.equal(process.platform, 'win32', 'A live Windows desktop is required');
 const root = resolve(import.meta.dirname, '..');
 const run = 'parallel-' + Date.now() + '-' + randomBytes(4).toString('hex');
@@ -44,12 +49,23 @@ async function hashes() {
   const hash = async file => sha(await readFile(resolve(root, 'build/app/Release', file)));
   return { application: await hash('Xenon.dll'), engine: await hash('libcef.dll') };
 }
-const report = { run, workers, tabs, rounds, journal, soakMinutes, tempProfile: values['temp-profile'], memory: [], sha256: await hashes(), passed: false };
+const report = { run, workers, tabs, rounds, journal, soakMinutes, sampleSeconds, fixtureClicks, tempProfile: values['temp-profile'], memory: [], sha256: await hashes(), passed: false };
 const client = new Client({ name: 'Xenon parallel benchmark', version: '1' });
 const server = createServer((_req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end('<!doctype html><button id="add">Increment</button><p id="count">Count 0</p>' +
-    '<script>let clicks=0; document.getElementById("add").onclick=()=>document.getElementById("count").textContent="Count "+(++clicks)</script>');
+  // Amplify accessibility events without sending extra broker requests.
+  // Only verified agent clicks count toward throughput and journal size.
+  const extra = fixtureClicks ? '<button id="pulse">Pulse</button>' : '';
+  const burst = fixtureClicks ? `
+    let pulses=0;
+    const pulse=document.getElementById('pulse');
+    pulse.onclick=()=>pulses++;
+    for(let i=0;i<${fixtureClicks};i++)pulse.click();
+    if(pulses!==${fixtureClicks})throw Error('Incomplete pulse sequence');
+  ` : '';
+  res.end('<!doctype html><button id="add">Increment</button><p id="count">Count 0</p>' + extra +
+    '<script>let clicks=0; document.getElementById("add").onclick=()=>{' + burst +
+    'document.getElementById("count").textContent="Count "+(++clicks)}</script>');
 });
 function pipeReady() {
   return new Promise(ok => {
@@ -85,6 +101,7 @@ function stats(samples) {
 }
 // Sample only this PID and its Xenon subprocesses. Sum private bytes rather
 // than adding shared Chromium pages to each process's working set.
+let lastRenderers, rendererGeneration = 0;
 async function sampleMemory(pid, completedRounds) {
   assert(Number.isSafeInteger(pid) && pid > 0);
   const command = [
@@ -98,16 +115,21 @@ async function sampleMemory(pid, completedRounds) {
     "$renderers=@(Get-CimInstance Win32_Process -Filter \"Name='Xenon.exe' AND CommandLine LIKE '%--type=renderer%'\" -Property ProcessId | ForEach-Object { $_.ProcessId })",
     '$pages=@($owned | Where-Object { $_.ProcessId -in $renderers })',
     '$browser=$owned | Where-Object { $_.ProcessId -eq $ids[0] }',
-    '[pscustomobject]@{ privateBytes=[int64](($owned | Measure-Object PrivatePageCount -Sum).Sum); browserBytes=[int64]$browser.PrivatePageCount; rendererBytes=[int64](($pages | Measure-Object PrivatePageCount -Sum).Sum); rendererCount=$pages.Count } | ConvertTo-Json -Compress',
+    '[pscustomobject]@{ renderers=@($pages.ProcessId | Sort-Object); privateBytes=[int64](($owned | Measure-Object PrivatePageCount -Sum).Sum); browserBytes=[int64]$browser.PrivatePageCount; rendererBytes=[int64](($pages | Measure-Object PrivatePageCount -Sum).Sum); rendererCount=$pages.Count } | ConvertTo-Json -Compress',
   ].join('; ');
   const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command],
     { windowsHide: true, timeout: 30000 });
-  const { privateBytes, browserBytes, rendererBytes, rendererCount } = JSON.parse(stdout);
+  const { renderers, privateBytes, browserBytes, rendererBytes, rendererCount } = JSON.parse(stdout);
   for (const n of [privateBytes, browserBytes, rendererBytes, rendererCount]) {
     assert(Number.isSafeInteger(n) && n > 0, 'Incomplete browser memory sample');
   }
   assert(browserBytes + rendererBytes <= privateBytes);
-  report.memory.push({ completedRounds, privateBytes, browserBytes, rendererBytes, rendererCount });
+  assert.equal(renderers.length, rendererCount);
+  // Detect process replacement without including any PIDs in the report.
+  const identity = renderers.join(',');
+  if (lastRenderers !== undefined && identity !== lastRenderers) rendererGeneration++;
+  lastRenderers = identity;
+  report.memory.push({ completedRounds, privateBytes, browserBytes, rendererBytes, rendererCount, rendererGeneration });
 }
 let browser;
 try {
@@ -151,7 +173,7 @@ try {
   const queue = [], latency = [], payload = [];
   await sampleMemory(browser.pid, 0);
   const start = performance.now();
-  let nextSample = start + 300000;
+  let nextSample = start + sampleSeconds * 1000;
   let completed = 0;
   while (soakMinutes ? performance.now() - start < soakMinutes * 60000 : completed < rounds) {
     const iteration = completed + 1;
@@ -173,12 +195,13 @@ try {
     completed = iteration;
     if (soakMinutes && performance.now() >= nextSample) {
       await sampleMemory(browser.pid, completed);
-      nextSample = performance.now() + 300000;
+      nextSample = performance.now() + sampleSeconds * 1000;
       console.log(JSON.stringify({ run, completed, verifiedClicks: latency.length, memory: report.memory.at(-1) }));
     }
   }
   const duration = performance.now() - start;
   await sampleMemory(browser.pid, completed);
+  if (soakMinutes) report.memoryTrend = memoryTrend(report.memory, tabs);
   Object.assign(report, { completedRounds: completed, verifiedClicks: latency.length, durationMs: Math.round(duration),
     clicksPerSecond: Number((latency.length * 1000 / duration).toFixed(2)),
     queueMs: stats(queue), roundTripMs: stats(latency), structuredBytes: stats(payload) });

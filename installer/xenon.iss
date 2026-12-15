@@ -271,6 +271,33 @@ begin
   if Result then ReleaseFileHandle(Handle);
 end;
 
+// Only retire exact, superseded files from the published 0.1.14 package.
+// Never remove a replacement supplied by this payload or follow a link.
+procedure RetirePreviousFile(Name, ExpectedHash: String);
+var Path: String; Attributes: DWORD;
+begin
+  Path := ExpandConstant('{app}\') + Name;
+  Attributes := PathAttributes(Path);
+  if (Attributes = $FFFFFFFF) or ((Attributes and $410) <> 0) then Exit;
+  try
+    if CompareText(GetSHA256OfFile(Path), ExpectedHash) = 0 then
+      if not DeleteFile(Path) then Log('Could not remove obsolete ' + Name);
+  except
+    Log('Could not verify obsolete ' + Name);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then Exit;
+#if !FileExists(PayloadDir + "\dxil.dll")
+  RetirePreviousFile('dxil.dll', '92d28fc4d302876891f1aa2690bbcaf80a4c5edd7cb8bfefb191a5b52abf966d');
+#endif
+#if !FileExists(PayloadDir + "\xenon-codec-build.json")
+  RetirePreviousFile('xenon-codec-build.json', '71fd7ccc4d02092eda6ff07c6e5fa318a89746fcfcae85888d7ccc2df351066a');
+#endif
+end;
+
 function LockedRuntime: Boolean;
 begin
   Result := not FileAvailable(ExpandConstant('{app}\Xenon.exe')) or

@@ -2,7 +2,7 @@
 
 ## Installed upgrade on a clean Windows runner
 
-For 0.1.15, dispatch **Windows release** with `test_upgrade` enabled. The [hosted upgrade check](../tests/hosted-upgrade.ps1) requires a fresh GitHub-hosted Windows VM. It checks the pinned published 0.1.14 installer, starts and closes the installed browser, upgrades in place with the CI-built installer and checks registration, installed file hashes, startup and synthetic profile retention. It reports leftover files from the previous manifest. The runner is discarded after testing. This uses the stock CI engine. The separate media build still needs its own package checks.
+For 0.1.15, dispatch **Windows release** with `test_upgrade` enabled. The [hosted upgrade check](../tests/hosted-upgrade.ps1) requires a fresh GitHub-hosted Windows VM. It checks the pinned published 0.1.14 installer, starts and closes the installed browser, upgrades in place with the CI-built installer and checks registration, installed file hashes, startup and synthetic profile retention. It fails if files exclusive to the previous manifest remain. For the retired 0.1.14 graphics library and codec metadata, setup only removes files matching the published SHA-256 values when the new package omits them. The runner is discarded after testing. This uses the stock CI engine. The separate media build still needs its own package checks.
 
 ## 0.1.14 release validation
 
@@ -875,7 +875,7 @@ On a Windows test machine with a known location that denies window station creat
 
 ### Parallel input benchmark
 
-Run `node --test tests/benchmark-transport-tests.mjs` to exercise pipe backpressure. The harness serializes writes while keeping all 63 requests in flight and accepting replies in reverse order.
+Run `node --test tests/benchmark-transport-tests.mjs tests/benchmark-memory-tests.mjs` to exercise pipe backpressure and memory reporting. The harness serializes writes while keeping all 63 requests in flight and accepting replies in reverse order.
 
 Run on an otherwise idle Windows desktop. The benchmark creates a disposable profile and synthetic loopback page per tab. It measures concurrent clicks with compact `observeAfter` results, verifies the displayed count on every tab after every round, and records hash-bound throughput, p50/p95 queue and round-trip times and structured bytes in `out/parallel-*.json`.
 
@@ -885,7 +885,11 @@ node tests/parallel-benchmark.mjs --workers 1 --tabs 5 --rounds 5 --journal 4096
 node tests/parallel-benchmark.mjs --workers 4 --tabs 20 --rounds 5
 ```
 
-`--journal` sets the number of synthetic completed records at startup. A full journal exercises eviction during the run. The default profile lives under `.cache`. Use `--temp-profile` for a unique directory in Windows temporary storage when the source drive is busy. Compare runs with the same storage location. Scale up to 8 workers and 40 tabs or 16 workers and 63 agent tabs on a suitable machine. The blank startup tab occupies the remaining slot. The report samples total private memory of the fixture browser and its Xenon subprocesses at the start and finish. It also records the main browser and combined renderer contributions separately, along with the renderer count. To run an eight-hour soak, append `--soak-minutes 480` to a command. This replaces the fixed round count, records intermediate memory every five minutes and checks every click. Keep the desktop available and capture the command output. Exclude startup from throughput comparisons and repeat under similar conditions before setting budgets.
+`--soak-minutes` replaces the round limit with a timed workload. For a short diagnostic, use `--soak-minutes 5 --sample-seconds 30`. Sampling pauses the workload, so keep the same interval when comparing runs. The report estimates browser and renderer private bytes per verified click over the last half of the workload. `rendererGeneration` changes when the sampled renderer PID set changes. Only the final generation contributes to `memoryTrend`, which is `null` if fewer than three distinct rounds qualify. Process IDs stay local. A rising trend warrants investigation and does not by itself establish a leak.
+
+To stress Chromium's accessibility event queue, use `--workers 1 --tabs 1 --temp-profile --journal 4096 --soak-minutes 2 --sample-seconds 15 --fixture-clicks 2048`. Each verified agent click also triggers 2,048 page-script clicks on a second button before advancing the counter. The benchmark verifies the full sequence. The extra clicks do not count toward throughput, journal size or the trend denominator. Omit `--fixture-clicks` for the normal workload.
+
+`--journal` sets the number of synthetic completed records at startup. A full journal exercises eviction during the run. The default profile lives under `.cache`. Use `--temp-profile` for a unique directory in Windows temporary storage when the source drive is busy. Compare runs with the same storage location. Scale up to 8 workers and 40 tabs or 16 workers and 63 agent tabs on a suitable machine. The blank startup tab occupies the remaining slot. The report samples total private memory of the fixture browser and its Xenon subprocesses at the start and finish. It also records the main browser and combined renderer contributions separately, along with the renderer count. To run an eight-hour soak, append `--soak-minutes 480` to a command. The default sampling interval is five minutes. Every click is checked. Keep the desktop available and capture the command output. Exclude startup from throughput comparisons and repeat under similar conditions before setting budgets.
 
 ### Test selection by area
 

@@ -939,11 +939,21 @@ class CefEngine::Impl : public std::enable_shared_from_this<CefEngine::Impl> {
       }
     });
   }
+  // Chromium 158 keeps an inspector AX context even for a one-shot read.
+  // Without a platform accessibility client, its pending event queue can grow
+  // for the life of the document. Release our context on the same session
+  // after each reply, including errors. Only DOM backend IDs survive a read.
+  void read_accessibility(const std::shared_ptr<Tab>& t,const std::string& method,
+                          Json params,CdpReply callback,const std::string& session) {
+    send(t,method,std::move(params),[this,t,session,callback=std::move(callback)](Json result){
+      send(t,"Accessibility.disable",Json::object(),[](Json){},session);
+      callback(std::move(result));
+    },session);
+  }
   void enable_session(const std::shared_ptr<Tab>& t, const std::string& session) {
     auto ignore = [](Json){};
     send(t,"Page.enable",Json::object(),ignore,session);
     send(t,"DOM.enable",Json::object(),ignore,session);
-    send(t,"Accessibility.enable",Json::object(),ignore,session);
     send(t,"Runtime.enable",Json::object(),ignore,session);
     if(session.empty())send(t,"Page.getFrameTree",Json::object(),[t](Json tree){if(cdp_ok(tree))t->main_frame=field(tree.value("frameTree",Json::object()).value("frame",Json::object()),"id");});
     send(t,"Runtime.addBinding",{{"name","__xenon_mark_sensitive"},{"executionContextName","Xenon credential guard"}},
@@ -1235,7 +1245,7 @@ class CefEngine::Impl : public std::enable_shared_from_this<CefEngine::Impl> {
       },e.session);
       return;
     }
-    send(t,"Accessibility.getPartialAXTree",{{"backendNodeId",e.backend},{"fetchRelatives",false}},[e,reply,verified](Json ax){
+    read_accessibility(t,"Accessibility.getPartialAXTree",{{"backendNodeId",e.backend},{"fetchRelatives",false}},[e,reply,verified](Json ax){
       bool matched=false;
       if(cdp_ok(ax))for(const auto& n:ax.value("nodes",Json::array()))if(n.value("backendDOMNodeId",0)==e.backend&&!n.value("ignored",false)&&
         field(n.value("role",Json::object()),"value")==e.role&&clip(field(n.value("name",Json::object()),"value"))==e.name)matched=true;
@@ -2037,7 +2047,7 @@ void CefEngine::Impl::observe(const std::shared_ptr<Tab>& t,const Json& p,Reply 
     if(allowed.empty()){c->failed=true;finish();return;}
     c->remaining=allowed.size();
     for(const auto& frame:allowed){const auto session=c->frameSessions[frame];
-      send(t,"Accessibility.getFullAXTree",{{"frameId",frame}},[this,t,c,frame,session,limit,finish,frame_nodes,publish,developer](Json r){
+      read_accessibility(t,"Accessibility.getFullAXTree",{{"frameId",frame}},[this,t,c,frame,session,limit,finish,frame_nodes,publish,developer](Json r){
         if(!cdp_ok(r)||!r.contains("nodes")){c->failed=true;c->frames.push_back({{"frameId",frame},{"coverage","unavailable"}});}
         else {
           const auto info=c->frameInfo.at(frame),geometry=frame_nodes(session,frame);
@@ -3721,7 +3731,7 @@ void CefEngine::Impl::developer_hit(const std::shared_ptr<Tab>& t,double x,doubl
     const auto backend=hit.value("backendNodeId",0);
     // A painted SVG/text child is often not the listed button. Read only its
     // bounded accessibility ancestry and return an ID from the existing list.
-    send(t,"Accessibility.getPartialAXTree",{{"backendNodeId",backend},{"fetchRelatives",true}},[this,t,valid,reply,frame,backend,session](Json ax){
+    read_accessibility(t,"Accessibility.getPartialAXTree",{{"backendNodeId",backend},{"fetchRelatives",true}},[this,t,valid,reply,frame,backend,session](Json ax){
       if(!valid()||!cdp_ok(ax)){reply(failure("stale_element","The hovered element changed."));return;}
       const auto nodes=ax.value("nodes",Json::array());std::string current,fallback;
       for(const auto& n:nodes)if(n.value("backendDOMNodeId",0)==backend){current=field(n,"nodeId");break;}
@@ -3779,7 +3789,7 @@ void CefEngine::Impl::prepare_uncertain_click(const std::shared_ptr<Tab>& t,doub
     const auto backend=hit.value("backendNodeId",0);const auto frame=field(hit,"frameId");std::string session;
     for(const auto& [id,entry]:t->sessions)if(entry.frame==frame)session=id;
     if(!backend){done(Json::object());return;}
-    send(t,"Accessibility.getPartialAXTree",{{"backendNodeId",backend},{"fetchRelatives",true}},[this,t,x,y,expected,viewport,candidates,valid,done,backend,frame,session](Json tree){
+    read_accessibility(t,"Accessibility.getPartialAXTree",{{"backendNodeId",backend},{"fetchRelatives",true}},[this,t,x,y,expected,viewport,candidates,valid,done,backend,frame,session](Json tree){
       Json diagnostic=Json::object();
       if(valid()&&cdp_ok(tree)){
         std::map<std::string,Json> nodes;std::string current;

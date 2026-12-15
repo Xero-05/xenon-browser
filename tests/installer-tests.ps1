@@ -120,7 +120,10 @@ try {
   Assert-Fixture ((Invoke-Fixture $taskNew 'missing-registered-path') -ne 0) 'missing standard registered path fails closed instead of choosing a conflicting default'
   Set-ItemProperty -LiteralPath $taskUninstallKey -Name 'Inno Setup: App Path' -Value $taskInstall
   Assert-Fixture ((Invoke-Fixture $taskNew 'force-close-override' @('/FORCECLOSEAPPLICATIONS')) -ne 0) 'force-close command override rejected'
+  $taskModified = Join-Path $taskInstall 'dxil.dll'
+  [IO.File]::WriteAllText($taskModified, 'SYNTHETIC_MODIFIED_FILE')
   Assert-Fixture ((Invoke-Fixture $taskNew 'upgrade' @('/TASKS=desktopicon')) -eq 0) 'alpha.9 to alpha.10 upgrade succeeds'
+  Assert-Fixture ((Get-Content -LiteralPath $taskModified -Raw) -ceq 'SYNTHETIC_MODIFIED_FILE') 'upgrade preserves a modified file with an obsolete runtime name'
   Assert-Fixture ((Get-Content -LiteralPath (Join-Path $taskStage 'upgrade.log') -Raw).Contains('Xenon destination page: existing installation retained.')) 'upgrade skips folder selection and remembers the chosen path without /DIR'
   Assert-Fixture (((Read-FixtureRelease) -ceq '0.1.0-alpha.10') -and ((Get-Content -LiteralPath (Join-Path $taskInstall 'release.txt') -Raw) -ceq '0.1.0-alpha.10')) 'upgrade replaces payload and release together'
   Assert-Fixture (Test-Path -LiteralPath $taskDesktop) 'explicit desktop shortcut created'

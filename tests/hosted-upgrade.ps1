@@ -73,7 +73,7 @@ if ((Get-FileHash -LiteralPath $settings).Hash -ne $before -or [IO.File]::ReadAl
   throw 'Setup changed the synthetic profile.'
 }
 $obsolete = @($previous.files | Where-Object { $_.path -notin $current.files.path -and (Test-Path -LiteralPath (Join-Path $app $_.path)) })
-if ($obsolete.Count) { Write-Warning "Old payload files still present after upgrade: $($obsolete.path -join ', ')" }
+if ($obsolete.Count) { throw "Old payload files still present after upgrade: $($obsolete.path -join ', ')" }
 Test-InstalledStartup $version
 if ([IO.File]::ReadAllText($marker) -cne 'retain' -or (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).automaticUpdateChecks -ne $false) {
   throw 'The upgraded browser failed to retain synthetic profile settings.'
