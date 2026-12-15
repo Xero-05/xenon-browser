@@ -1,6 +1,6 @@
-# Xenon 0.1.15 candidate
+# Xenon Browser 0.1.15
 
-This is an unreleased Windows x64 development build. Follow the [implementation plan](IMPLEMENTATION_PLAN.md) for remaining release checks.
+The [Windows x64 release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.15) uses Windows decoders for H.264 and AAC playback. Both downloads are unsigned. Windows may display an unknown publisher warning.
 
 ## Working with agents
 
@@ -14,10 +14,10 @@ Repeated clicks now release temporary element references in each affected frame 
 
 The browser records changed operation metadata in SQLite with durable commits before dispatch. It retains the newest 4,096 records in admission order, with active records protected from eviction. It still treats unresolved actions as uncertain after restart.
 
-**Profile compatibility.** On first launch, version 1 and 2 broker files migrate to version 3. Older Xenon releases cannot read version 3. Before trying a development build, close Xenon and use a separate profile or back up the complete profile. Keep the settings file, operation database and SQLite sidecars together. Never restore a single older file over a running profile.
+**Profile compatibility.** On first launch, version 1 and 2 broker files migrate to version 3. Older Xenon releases cannot read version 3. Before upgrading, close Xenon and back up the complete profile if you might need to return to an older release. Keep the settings file, operation database and SQLite sidecars together. Never restore a single older file over a running profile.
 
 If Windows denies the window station needed for sandboxed startup, Xenon now explains how to retry from a local installation and exits before initializing the profile.
 
 ## Engine and validation
 
-The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. The [stock endurance test](test-results/0.1.15-stock-soak.json) verified nearly one million clicks over eight hours and exposed renderer memory growth. The [revised media candidate](test-results/0.1.15-memory-validation.json) passed packaged browser and playback checks and reduced memory use in a short, event-heavy comparison. The full eight-hour test predates this fix. The unsigned installer passed offline updater verification. See [build instructions](BUILD.md) and [test selection](TESTING.md).
+The source and stock engine pins target CEF 158.0.7 and Chromium 158.0.8127.108. The stock runtime lacks the custom Windows decoder and extension patches. The [stock endurance test](test-results/0.1.15-stock-soak.json) verified nearly one million clicks over eight hours and exposed renderer memory growth. The [Windows media build](test-results/0.1.15-memory-validation.json) passed packaged browser and playback checks and reduced memory use in a short, event-heavy comparison. The full eight-hour test predates this fix. The unsigned installer passed offline updater verification. See [build instructions](BUILD.md) and [test selection](TESTING.md).

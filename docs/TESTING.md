@@ -1,5 +1,7 @@
 # Validation
 
+Use a Git checkout for the synthetic HTTPS and vault seeding tests. Source archives omit the test certificate, its matching fixture key and the seed utility.
+
 ## Installed upgrade on a clean Windows runner
 
 For 0.1.15, dispatch **Windows release** with `test_upgrade` enabled. The [hosted upgrade check](../tests/hosted-upgrade.ps1) requires a fresh GitHub-hosted Windows VM. It checks the pinned published 0.1.14 installer, starts and closes the installed browser, upgrades in place with the CI-built installer and checks registration, installed file hashes, startup and synthetic profile retention. It fails if files exclusive to the previous manifest remain. For the retired 0.1.14 graphics library and codec metadata, setup only removes files matching the published SHA-256 values when the new package omits them. The runner is discarded after testing. This uses the stock CI engine. The separate media build still needs its own package checks.

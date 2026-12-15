@@ -32,11 +32,11 @@ Everyday Chromium browsing for you, a native control layer for MCP agents,<br>an
 - **Secrets stay native.** Saved passwords live in an encrypted vault and are filled by native code; MCP never returns them. Agents cannot start passkey prompts, open other apps or share your screen.
 - **Bring your own model.** Xenon has no built-in LLM and needs no model API key. Your local stdio MCP host supplies the model.
 
-## Coming in 0.1.15
+## New in 0.1.15
 
 - **Connect an agent.** Generate settings for JSON and TOML hosts. Try a first task in a separate workspace with read-only access selected by default.
 - **Live activity.** Find paused tabs, help requests and reviews across windows. See up to 20 recent operation outcomes in Controls.
-- **Incremental recovery.** Only changed operation records need to be saved before input. Read the [profile migration notes](docs/RELEASE-0.1.15.md#recovery-and-performance) before testing this development build.
+- **Incremental recovery.** Only changed operation records need to be saved before input. Read the [profile migration notes](docs/RELEASE-0.1.15.md#recovery-and-performance) before upgrading.
 
 ## Recent improvements through 0.1.14
 

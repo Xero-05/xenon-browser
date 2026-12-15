@@ -3,3 +3,7 @@
 # Build recipes verify patch bytes on Windows and in CI.
 # Unified diff context lines retain their required single-space prefix.
 scripts/patches/*.patch text eol=lf whitespace=-blank-at-eol
+# Keep the synthetic HTTPS identity and vault seeder out of release archives.
+tests/fixtures/auth-key.pem export-ignore
+tests/fixtures/auth-cert.pem export-ignore
+tests/native/vault_fixture_seed.cpp export-ignore

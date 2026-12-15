@@ -2,15 +2,15 @@
 
 ## 0.1.15
 
-Unreleased candidate. Read the [profile migration notes](RELEASE-0.1.15.md#recovery-and-performance) before testing.
+Read the [profile migration notes](RELEASE-0.1.15.md#recovery-and-performance) before upgrading to the [Windows x64 media release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.15).
 
 - Save changed operation records in SQLite, sharing durable commits across concurrent tabs. Version 3 pairs the settings file with its operation journal.
 - Use **Connect an agent** to grant read-only or interactive access to a new workspace. **Open live activity** shows up to 20 recent operations.
-- Target CEF 158.0.7 with Chromium 158.0.8127.108. Custom media and extension validation is tracked separately.
-
+- Use CEF 158.0.7 with Chromium 158.0.8127.108 and Windows decoders for H.264 and AAC playback.
+- Release temporary element references and accessibility inspector contexts after use to reduce memory growth during repeated actions.
 - Open **Menu → Agent activity** to find help requests, reviews, paused tabs and other agent tabs across windows. Selecting a row opens the tab with its ownership intact.
 - Print JSON or TOML host configuration during pairing, or run `check --config` to verify an existing connection and review access.
-- The scoped helper supports `tab.waitReady()` and typed `relativePath` file lookup. The [implementation plan](IMPLEMENTATION_PLAN.md) tracks remaining work for the combined update.
+- The scoped helper supports `tab.waitReady()` and typed `relativePath` file lookup.
 
 ## 0.1.14
 
