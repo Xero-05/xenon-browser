@@ -1,6 +1,6 @@
 # Get started with Xenon
 
-This guide covers the upcoming unsigned Windows x64 build **0.1.15**. Until it is published, use the [latest public release](https://github.com/Xero-05/xenon-browser/releases/latest) and its matching guide. New paired clients start read-only. See [release notes](RELEASE_NOTES.md).
+This guide covers the unsigned Windows x64 release of Xenon Browser **0.1.15**. New paired clients start read-only. See [release notes](RELEASE_NOTES.md).
 
 You need Windows 10 or 11 with a desktop session. Browsing needs no model account. Agent use additionally needs an MCP host that can launch a local stdio server; image support is needed for visual tasks.
 
@@ -8,7 +8,7 @@ The release includes the browser, its matching Chromium/CEF runtime, the MCP ada
 
 ## 1. Install Xenon
 
-Once available, download these two assets from the [0.1.15 release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.15):
+Download these two assets from the [0.1.15 release](https://github.com/Xero-05/xenon-browser/releases/tag/v0.1.15):
 
 - `Xenon-0.1.15-windows-x64-setup-unsigned.exe`
 - `Xenon-0.1.15-windows-x64-setup-unsigned.exe.sha256`
